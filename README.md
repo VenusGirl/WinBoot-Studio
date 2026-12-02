@@ -20,6 +20,9 @@
 
 ![WinBoot Studio](images/en_main.png)
 
+[![Release](https://img.shields.io/badge/Release-v1.svg?style=flat)](https://github.com/abdullah-erturk/WinBoot-Studio/archive/refs/heads/main.zip)
+
+
 <details>
 <summary><b>🇹🇷 Türkçe</b></summary>
 
