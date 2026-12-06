@@ -28,6 +28,94 @@ namespace W10SD
         public static Color Ok = Color.FromArgb(74, 222, 128);
         public static Color MenuBack = Color.FromArgb(30, 33, 46);
         public static Color Disabled = Color.FromArgb(100, 106, 124);
+        // colours the controls paint themselves
+        public static Color SubText, BtnFill, BtnHot, BtnDown, BtnOff, FieldOff, FieldHot, SegOff, SegOffText, ToggleOff,
+            CardFill, CardSheenTop, CardSheenBottom, BackTop, BackBottom, GlowA, GlowB, MenuLine, MenuSel, PrimaryEnd;
+        public static bool Light;
+
+        static Theme() { SetPalette(false); }
+
+        // dark (default) or light colours; controls made afterwards use them, Switch recolours the ones already made
+        public static void SetPalette(bool light)
+        {
+            Light = light;
+            if (!light)
+            {
+                Bg = Color.FromArgb(16, 18, 26); CardLine = Color.FromArgb(58, 255, 255, 255);
+                Field = Color.FromArgb(18, 20, 29); FieldLine = Color.FromArgb(64, 70, 92);
+                Text = Color.FromArgb(236, 239, 247); Dim = Color.FromArgb(146, 154, 174);
+                Accent = Color.FromArgb(99, 102, 241); AccentHi = Color.FromArgb(129, 140, 248); Accent2 = Color.FromArgb(56, 189, 248);
+                Danger = Color.FromArgb(248, 113, 113); Warn = Color.FromArgb(251, 191, 36); Ok = Color.FromArgb(74, 222, 128);
+                MenuBack = Color.FromArgb(30, 33, 46); Disabled = Color.FromArgb(100, 106, 124);
+                SubText = Color.FromArgb(200, 206, 222);
+                BtnFill = Color.FromArgb(34, 38, 53); BtnHot = Color.FromArgb(44, 49, 67); BtnDown = Color.FromArgb(52, 57, 76); BtnOff = Color.FromArgb(40, 44, 58);
+                FieldOff = Color.FromArgb(28, 31, 42); FieldHot = Color.FromArgb(24, 27, 38);
+                SegOff = Color.FromArgb(52, 56, 74); SegOffText = Color.FromArgb(170, 176, 194); ToggleOff = Color.FromArgb(70, 74, 96);
+                CardFill = Color.FromArgb(150, 14, 16, 26); CardSheenTop = Color.FromArgb(40, 255, 255, 255); CardSheenBottom = Color.FromArgb(6, 255, 255, 255);
+                BackTop = Color.FromArgb(26, 28, 58); BackBottom = Color.FromArgb(11, 13, 22);
+                GlowA = Color.FromArgb(80, 99, 102, 241); GlowB = Color.FromArgb(60, 56, 189, 248);
+                MenuLine = Color.FromArgb(70, 76, 98); MenuSel = Color.FromArgb(62, 68, 104); PrimaryEnd = Color.FromArgb(79, 140, 245);
+            }
+            else
+            {
+                Bg = Color.FromArgb(241, 243, 248); CardLine = Color.FromArgb(214, 219, 232);
+                Field = Color.FromArgb(255, 255, 255); FieldLine = Color.FromArgb(200, 206, 222);
+                Text = Color.FromArgb(24, 27, 38); Dim = Color.FromArgb(98, 106, 126);
+                Accent = Color.FromArgb(99, 102, 241); AccentHi = Color.FromArgb(79, 70, 229); Accent2 = Color.FromArgb(2, 132, 199);
+                Danger = Color.FromArgb(220, 38, 38); Warn = Color.FromArgb(180, 83, 9); Ok = Color.FromArgb(21, 128, 61);
+                MenuBack = Color.FromArgb(255, 255, 255); Disabled = Color.FromArgb(160, 166, 182);
+                SubText = Color.FromArgb(78, 86, 108);
+                BtnFill = Color.FromArgb(255, 255, 255); BtnHot = Color.FromArgb(238, 240, 251); BtnDown = Color.FromArgb(224, 228, 246); BtnOff = Color.FromArgb(232, 234, 240);
+                FieldOff = Color.FromArgb(238, 240, 245); FieldHot = Color.FromArgb(246, 247, 253);
+                SegOff = Color.FromArgb(214, 218, 230); SegOffText = Color.FromArgb(108, 114, 134); ToggleOff = Color.FromArgb(188, 193, 210);
+                CardFill = Color.FromArgb(190, 255, 255, 255); CardSheenTop = Color.FromArgb(70, 255, 255, 255); CardSheenBottom = Color.FromArgb(0, 255, 255, 255);
+                BackTop = Color.FromArgb(232, 234, 252); BackBottom = Color.FromArgb(246, 247, 251);
+                GlowA = Color.FromArgb(55, 99, 102, 241); GlowB = Color.FromArgb(45, 56, 189, 248);
+                MenuLine = Color.FromArgb(210, 214, 226); MenuSel = Color.FromArgb(228, 231, 251); PrimaryEnd = Color.FromArgb(79, 140, 245);
+            }
+        }
+
+        private static Color[] Named()
+        {
+            return new Color[] { Bg, CardLine, Field, FieldLine, Text, Dim, Accent, AccentHi, Accent2, Danger, Warn, Ok, MenuBack, Disabled, FieldOff };
+        }
+
+        // changes the palette and recolours the given forms / menus (colours set from the palette are swapped for their new value)
+        // (Control[], not object[]: PowerShell would hand over its PSObject wrappers in an object[])
+        public static void Switch(bool light, Control[] roots)
+        {
+            Color[] before = Named();
+            SetPalette(light);
+            Color[] after = Named();
+            Dictionary<int, Color> map = new Dictionary<int, Color>();
+            for (int i = 0; i < before.Length; i++) if (!map.ContainsKey(before[i].ToArgb())) map[before[i].ToArgb()] = after[i];
+            foreach (Control c in roots)
+            {
+                if (c == null) continue;
+                Recolor(c, map); c.Invalidate(true);
+                ToolStrip ts = c as ToolStrip;
+                if (ts != null) foreach (ToolStripItem it in ts.Items) it.ForeColor = Swap(it.ForeColor, map);
+                Form f = c as Form;
+                if (f != null && f.IsHandleCreated) Glass.Refresh(f);
+            }
+        }
+
+        private static Color Swap(Color c, Dictionary<int, Color> map)
+        {
+            if (c.A == 0) return c;
+            Color n;
+            return map.TryGetValue(c.ToArgb(), out n) ? n : c;
+        }
+
+        private static void Recolor(Control c, Dictionary<int, Color> map)
+        {
+            c.BackColor = Swap(c.BackColor, map);
+            c.ForeColor = Swap(c.ForeColor, map);
+            LinkLabel ll = c as LinkLabel;
+            if (ll != null) { ll.LinkColor = Swap(ll.LinkColor, map); ll.ActiveLinkColor = Swap(ll.ActiveLinkColor, map); ll.VisitedLinkColor = Swap(ll.VisitedLinkColor, map); }
+            if (c is RichTextBox) Glass.Scroll(c);
+            foreach (Control k in c.Controls) Recolor(k, map);
+        }
 
         public const float K = 0.92f;
         public static float F = 1f;
@@ -101,10 +189,10 @@ namespace W10SD
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(r.X, r.Y, Math.Max(2, r.Width), Math.Max(2, r.Height)),
-                Color.FromArgb(26, 28, 58), Color.FromArgb(11, 13, 22), 65f))
+                Theme.BackTop, Theme.BackBottom, 65f))
                 g.FillRectangle(b, r);
-            Glow(g, new Point(r.Right - Theme.Px(40), r.Y + Theme.Px(30)), Theme.Px(330), Color.FromArgb(80, 99, 102, 241));
-            Glow(g, new Point(r.X + Theme.Px(30), r.Bottom - Theme.Px(20)), Theme.Px(300), Color.FromArgb(60, 56, 189, 248));
+            Glow(g, new Point(r.Right - Theme.Px(40), r.Y + Theme.Px(30)), Theme.Px(330), Theme.GlowA);
+            Glow(g, new Point(r.X + Theme.Px(30), r.Bottom - Theme.Px(20)), Theme.Px(300), Theme.GlowB);
         }
 
         private static void Glow(Graphics g, Point c, int radius, Color col)
@@ -128,12 +216,16 @@ namespace W10SD
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string app, string id);
 
-        // dark scroll bars for text boxes
+        // scroll bars of text boxes in the colours of the theme
         public static void DarkScroll(Control c)
         {
-            EventHandler apply = delegate { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } };
-            c.HandleCreated += apply;
-            if (c.IsHandleCreated) apply(c, EventArgs.Empty);
+            c.HandleCreated += delegate { Scroll(c); };
+            if (c.IsHandleCreated) Scroll(c);
+        }
+        public static void Scroll(Control c)
+        {
+            if (!c.IsHandleCreated) return;
+            try { SetWindowTheme(c.Handle, Theme.Light ? "Explorer" : "DarkMode_Explorer", null); } catch { }
         }
 
         public static void Apply(IntPtr h)
@@ -142,9 +234,25 @@ namespace W10SD
             {
                 Version v = Environment.OSVersion.Version;
                 if (v.Major < 10) return;
-                int one = 1;
-                if (DwmSetWindowAttribute(h, 20, ref one, 4) != 0) DwmSetWindowAttribute(h, 19, ref one, 4);
+                int dark = Theme.Light ? 0 : 1;
+                if (DwmSetWindowAttribute(h, 20, ref dark, 4) != 0) DwmSetWindowAttribute(h, 19, ref dark, 4);
                 if (v.Build >= 22621) { int t = 3; DwmSetWindowAttribute(h, 38, ref t, 4); }
+            }
+            catch { }
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
+        // after a theme change: new title bar colour, painted now (the title bar is only redrawn on activation)
+        public static void Refresh(Form f)
+        {
+            Apply(f.Handle);
+            try
+            {
+                bool active = GetForegroundWindow() == f.Handle;
+                SendMessage(f.Handle, 0x0086, new IntPtr(active ? 0 : 1), IntPtr.Zero);   // WM_NCACTIVATE
+                SendMessage(f.Handle, 0x0086, new IntPtr(active ? 1 : 0), IntPtr.Zero);
             }
             catch { }
         }
@@ -209,15 +317,15 @@ namespace W10SD
         public override Color ImageMarginGradientBegin { get { return Theme.MenuBack; } }
         public override Color ImageMarginGradientMiddle { get { return Theme.MenuBack; } }
         public override Color ImageMarginGradientEnd { get { return Theme.MenuBack; } }
-        public override Color MenuBorder { get { return Color.FromArgb(70, 76, 98); } }
+        public override Color MenuBorder { get { return Theme.MenuLine; } }
         public override Color MenuItemBorder { get { return Theme.AccentHi; } }
-        public override Color MenuItemSelected { get { return Color.FromArgb(62, 68, 104); } }
-        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(62, 68, 104); } }
-        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(62, 68, 104); } }
+        public override Color MenuItemSelected { get { return Theme.MenuSel; } }
+        public override Color MenuItemSelectedGradientBegin { get { return Theme.MenuSel; } }
+        public override Color MenuItemSelectedGradientEnd { get { return Theme.MenuSel; } }
         public override Color CheckBackground { get { return Theme.Accent; } }
         public override Color CheckSelectedBackground { get { return Theme.Accent; } }
         public override Color CheckPressedBackground { get { return Theme.Accent; } }
-        public override Color SeparatorDark { get { return Color.FromArgb(70, 76, 98); } }
+        public override Color SeparatorDark { get { return Theme.MenuLine; } }
         public override Color SeparatorLight { get { return Theme.MenuBack; } }
 
         public static ContextMenuStrip NewMenu()
@@ -284,7 +392,7 @@ namespace W10SD
             int right = SubtitleRight > 0 ? Theme.Px(SubtitleRight) : ClientSize.Width - Theme.Px(20);
             int x = Theme.Px(66);
             TextRenderer.DrawText(g, title, Theme.Title, new Rectangle(x, Theme.Px(12), Math.Max(10, right - x), Theme.Px(32)), Theme.Text, Theme.LeftLine);
-            TextRenderer.DrawText(g, subtitle, Theme.Sub, new Rectangle(x + Theme.Px(2), Theme.Px(42), Math.Max(10, right - x), Theme.Px(22)), Color.FromArgb(200, 206, 222), Theme.LeftLine);
+            TextRenderer.DrawText(g, subtitle, Theme.Sub, new Rectangle(x + Theme.Px(2), Theme.Px(42), Math.Max(10, right - x), Theme.Px(22)), Theme.SubText, Theme.LeftLine);
         }
     }
 
@@ -308,9 +416,9 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(14)))
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 14, 16, 26))) g.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Theme.CardFill)) g.FillPath(b, p);
                 using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(2, Width), Math.Max(2, Height)),
-                    Color.FromArgb(40, 255, 255, 255), Color.FromArgb(6, 255, 255, 255), 90f))
+                    Theme.CardSheenTop, Theme.CardSheenBottom, 90f))
                     g.FillPath(b, p);
                 using (Pen pen = new Pen(Theme.CardLine)) g.DrawPath(pen, p);
             }
@@ -358,11 +466,11 @@ namespace W10SD
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color fill, line, fore;
-            if (!Enabled) { fill = Color.FromArgb(40, 44, 58); line = fill; fore = Theme.Disabled; }
+            if (!Enabled) { fill = Theme.BtnOff; line = fill; fore = Theme.Disabled; }
             else if (primary) { fill = down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent); line = Theme.AccentHi; fore = Color.White; }
             else
             {
-                fill = down ? Color.FromArgb(52, 57, 76) : (hot ? Color.FromArgb(44, 49, 67) : Color.FromArgb(34, 38, 53));
+                fill = down ? Theme.BtnDown : (hot ? Theme.BtnHot : Theme.BtnFill);
                 line = Theme.CardLine; fore = Theme.Text;
             }
             using (GraphicsPath p = Theme.Round(r, Theme.Px(9)))
@@ -370,7 +478,7 @@ namespace W10SD
                 if (primary && Enabled)
                 {
                     using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(2, Width), Math.Max(2, Height)),
-                        down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent), Color.FromArgb(79, 140, 245), 0f))
+                        down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent), Theme.PrimaryEnd, 0f))
                         g.FillPath(b, p);
                 }
                 else using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -411,7 +519,7 @@ namespace W10SD
         protected override void OnEnabledChanged(EventArgs e)
         {
             Box.Enabled = Enabled;
-            Box.BackColor = Enabled ? Theme.Field : Color.FromArgb(28, 31, 42);
+            Box.BackColor = Enabled ? Theme.Field : Theme.FieldOff;
             Invalidate(); base.OnEnabledChanged(e);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -420,7 +528,7 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(8)))
             {
-                using (SolidBrush b = new SolidBrush(Enabled ? Theme.Field : Color.FromArgb(28, 31, 42))) e.Graphics.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Enabled ? Theme.Field : Theme.FieldOff)) e.Graphics.FillPath(b, p);
                 using (Pen pen = new Pen(focus ? Theme.AccentHi : Theme.FieldLine, focus ? 1.6f : 1f)) e.Graphics.DrawPath(pen, p);
             }
         }
@@ -494,10 +602,10 @@ namespace W10SD
                             using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(cell.X, cell.Y, Math.Max(2, cell.Width), Math.Max(2, cell.Height)), Theme.Accent, Theme.AccentHi, 0f))
                                 g.FillPath(b, p);
                         }
-                        else using (SolidBrush b = new SolidBrush(Color.FromArgb(52, 56, 74))) g.FillPath(b, p);
+                        else using (SolidBrush b = new SolidBrush(Theme.SegOff)) g.FillPath(b, p);
                     }
                 }
-                Color fore = !Enabled ? (i == sel ? Color.FromArgb(170, 176, 194) : Theme.Disabled) : (i == sel ? Color.White : Theme.Dim);
+                Color fore = !Enabled ? (i == sel ? Theme.SegOffText : Theme.Disabled) : (i == sel ? Color.White : Theme.Dim);
                 TextRenderer.DrawText(g, opts[i], Font, cell, fore, Theme.Center);
             }
         }
@@ -580,7 +688,7 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(8)))
             {
-                Color fill = !Enabled ? Color.FromArgb(28, 31, 42) : (hot ? Color.FromArgb(24, 27, 38) : Theme.Field);
+                Color fill = !Enabled ? Theme.FieldOff : (hot ? Theme.FieldHot : Theme.Field);
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
                 using (Pen pen = new Pen(focus ? Theme.AccentHi : Theme.FieldLine, focus ? 1.6f : 1f)) g.DrawPath(pen, p);
             }
@@ -634,7 +742,7 @@ namespace W10SD
                     using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(track.X, track.Y, Math.Max(2, track.Width), Math.Max(2, track.Height)), Theme.Accent, Theme.AccentHi, 0f))
                         g.FillPath(b, p);
                 }
-                else using (SolidBrush b = new SolidBrush(on ? Color.FromArgb(70, 74, 96) : Theme.Field)) g.FillPath(b, p);
+                else using (SolidBrush b = new SolidBrush(on ? Theme.ToggleOff : Theme.Field)) g.FillPath(b, p);
                 using (Pen pen = new Pen(Focused ? Theme.Accent2 : (on ? Theme.AccentHi : (hot ? Theme.AccentHi : Theme.FieldLine)))) g.DrawPath(pen, p);
             }
             int k = th - Theme.Px(6);
@@ -811,6 +919,157 @@ namespace W10SD
                 while (got < length) { int n = fs.Read(b, got, length - got); if (n <= 0) break; got += n; }
             }
             return b;
+        }
+    }
+
+    // one El Torito boot image of an ISO: Platform 0 = BIOS, 0xEF = UEFI; Media 0 = no emulation, 1-3 floppy, 4 hard disk
+    public class BootImage
+    {
+        public int Platform;
+        public int Media;
+        public byte[] Data;
+    }
+
+    // ISO helpers: reading the boot images of an ISO, and file streams for IMAPI2 (Windows' own ISO writer)
+    public static class Iso
+    {
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+        private static extern void SHCreateStreamOnFileEx(string file, uint mode, uint attributes, bool create, IntPtr template, out System.Runtime.InteropServices.ComTypes.IStream stream);
+
+        // read-only IStream of a file (STGM_READ | STGM_SHARE_DENY_NONE)
+        public static object OpenStream(string path)
+        {
+            System.Runtime.InteropServices.ComTypes.IStream s;
+            SHCreateStreamOnFileEx(path, 0x40, 0, false, IntPtr.Zero, out s);
+            return s;
+        }
+
+        // IMAPI2 BootImageOptionsArray (BIOS + UEFI): PowerShell can not pass the array of COM objects itself
+        public static void SetBootOptions(object image, object[] options)
+        {
+            object[] v = new object[options.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                object o = options[i];
+                // PowerShell may hand over its wrapper (PSObject) instead of the COM object
+                System.Reflection.PropertyInfo bp = o == null ? null : o.GetType().GetProperty("BaseObject");
+                if (bp != null && !Marshal.IsComObject(o)) o = bp.GetValue(o, null);
+                v[i] = o;
+            }
+            image.GetType().InvokeMember("BootImageOptionsArray", System.Reflection.BindingFlags.SetProperty, null, image, new object[] { v });
+        }
+
+        // copies one block of an IStream to a .NET stream; returns the bytes copied (0 at the end)
+        public static int Pump(object stream, Stream output, byte[] buffer)
+        {
+            System.Runtime.InteropServices.ComTypes.IStream s = (System.Runtime.InteropServices.ComTypes.IStream)stream;
+            IntPtr pcb = Marshal.AllocHGlobal(4);
+            try
+            {
+                Marshal.WriteInt32(pcb, 0);
+                s.Read(buffer, buffer.Length, pcb);
+                int n = Marshal.ReadInt32(pcb);
+                if (n > 0) output.Write(buffer, 0, n);
+                return n;
+            }
+            finally { Marshal.FreeHGlobal(pcb); }
+        }
+
+        private static byte[] ReadAt(FileStream f, long offset, int length)
+        {
+            byte[] b = new byte[length];
+            f.Seek(offset, SeekOrigin.Begin);
+            int got = 0;
+            while (got < length) { int n = f.Read(b, got, length - got); if (n <= 0) break; got += n; }
+            if (got < length) throw new EndOfStreamException();
+            return b;
+        }
+
+        // size of a FAT volume from its boot sector (0: not a FAT boot sector)
+        private static long FatSize(byte[] b)
+        {
+            if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return 0;
+            int bps = BitConverter.ToUInt16(b, 11);
+            if (bps != 512 && bps != 1024 && bps != 2048 && bps != 4096) return 0;
+            long ts = BitConverter.ToUInt16(b, 19);
+            if (ts == 0) ts = BitConverter.ToUInt32(b, 32);
+            return ts * bps;
+        }
+
+        // size of a hard disk image from its partition table (0: none)
+        private static long MbrSize(byte[] b)
+        {
+            if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return 0;
+            long end = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                int o = 446 + i * 16;
+                long e = ((long)BitConverter.ToUInt32(b, o + 8) + BitConverter.ToUInt32(b, o + 12)) * 512;
+                if (e > end) end = e;
+            }
+            return end;
+        }
+
+        private static void AddEntry(FileStream f, List<BootImage> list, byte[] c, int o, int platform)
+        {
+            if (c[o] != 0x88) return;                       // not bootable
+            if (platform != 0 && platform != 0xEF) return;  // only x86 BIOS and UEFI
+            foreach (BootImage x in list) if (x.Platform == platform) return;
+            int media = c[o + 1] & 0x0F;
+            long count = BitConverter.ToUInt16(c, o + 6);
+            long lba = BitConverter.ToUInt32(c, o + 8);
+            long size;
+            switch (media)
+            {
+                case 1: size = 1228800; break;
+                case 2: size = 1474560; break;
+                case 3: size = 2949120; break;
+                default: size = count * 512; break;
+            }
+            // the sector count of UEFI and hard disk images is often wrong (1, or 0): the image itself says how big it is
+            if (platform == 0xEF || media == 4)
+            {
+                byte[] bs = ReadAt(f, lba * 2048, 512);
+                long real = media == 4 ? MbrSize(bs) : FatSize(bs);
+                if (real > size) size = real;
+            }
+            if (size <= 0 || size > 64L * 1024 * 1024 || lba * 2048 + size > f.Length) return;
+            list.Add(new BootImage { Platform = platform, Media = media, Data = ReadAt(f, lba * 2048, (int)size) });
+        }
+
+        // the El Torito boot images of an ISO file (empty when it has none)
+        public static BootImage[] ReadBootImages(string iso)
+        {
+            List<BootImage> list = new List<BootImage>();
+            using (FileStream f = new FileStream(iso, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (f.Length < 18 * 2048) return list.ToArray();
+                byte[] vd = ReadAt(f, 17L * 2048, 2048);
+                if (vd[0] != 0 || System.Text.Encoding.ASCII.GetString(vd, 1, 5) != "CD001" ||
+                    !System.Text.Encoding.ASCII.GetString(vd, 7, 23).StartsWith("EL TORITO SPECIFICATION")) return list.ToArray();
+                long cat = BitConverter.ToUInt32(vd, 0x47);
+                if (cat * 2048 + 2048 > f.Length) return list.ToArray();
+                byte[] c = ReadAt(f, cat * 2048, 2048);
+                if (c[0] != 1 || c[0x1E] != 0x55 || c[0x1F] != 0xAA) return list.ToArray();
+                AddEntry(f, list, c, 32, c[1]);
+                int p = 64;
+                while (p + 32 <= c.Length)
+                {
+                    byte h = c[p];
+                    if (h != 0x90 && h != 0x91) break;
+                    int platform = c[p + 1];
+                    int n = BitConverter.ToUInt16(c, p + 2);
+                    p += 32;
+                    for (int i = 0; i < n && p + 32 <= c.Length; p += 32)
+                    {
+                        if (c[p] == 0x44) continue;             // extension entry of the one before
+                        AddEntry(f, list, c, p, platform);
+                        i++;
+                    }
+                    if (h == 0x91) break;
+                }
+            }
+            return list.ToArray();
         }
     }
 }

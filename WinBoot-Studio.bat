@@ -1,6 +1,10 @@
 <# : hybrid batch + powershell script
 @set "WTG_SCRIPT=%~f0"&set "WTG_ARGS=%*"
 @powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "iex ([IO.File]::ReadAllText($env:WTG_SCRIPT,[Text.Encoding]::UTF8))"&exit /b
+
+#   WinBoot Studio - bootable USB for Windows Setup, WinPE and Windows To Go   (multilingual)
+#   https://github.com/abdullah-erturk/
+#   https://erturk-dev.netlify.app
 #>
 
 #   WinBoot Studio - bootable USB for Windows Setup, WinPE and Windows To Go   (multilingual)
@@ -14,9 +18,23 @@
 #         (src\app.ps1, src\ui.cs, src\lang\*.ini, src\data\). It is UTF-8 (the launcher above reads it as UTF-8).
 
 $AppName    = 'WinBoot Studio'
-$AppVersion = '1.0'
+$AppVersion = '2.0'
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+# Turkish and Azerbaijani casing (I <-> ı, İ <-> i) breaks case-insensitive -match / -like with ASCII patterns:
+# under tr-TR 'EFI' -match 'efi' is false. The user's number and date formats are kept, with invariant casing.
+# Set before any function runs (patterns are built when a function is first called); worker runspaces inherit it.
+try {
+    $uc = [Threading.Thread]::CurrentThread.CurrentCulture
+    if ($uc.TextInfo.ToLower('I') -ne 'i') {
+        $ic = [Globalization.CultureInfo]::InvariantCulture.Clone()
+        $ic.NumberFormat = $uc.NumberFormat.Clone()
+        try { $ic.DateTimeFormat = $uc.DateTimeFormat.Clone() } catch {}
+        [Threading.Thread]::CurrentThread.CurrentCulture = $ic
+        [Globalization.CultureInfo]::DefaultThreadCurrentCulture = $ic
+    }
+} catch {}
 try { [System.Windows.Forms.Application]::EnableVisualStyles() } catch {}
 try { [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false) } catch {}
 
@@ -102,6 +120,9 @@ $Lang['en'] = @{
     stCancelled = 'Operation cancelled.'
     stFailed = 'Operation failed.'
     logCopy = 'Copying: {0}'
+    logCopyBlocked = 'Skipped, blocked by the antivirus: {0}'
+    logCopyBlockedSum = '{0} file(s) blocked by the antivirus were skipped. The drive is ready; only the tools in those files are missing.'
+    stDoneBlocked = 'Done, but {0} file(s) blocked by the antivirus were left out (see the Log).'
     logWritten = '{0} written.'
     errTitle = 'Error'
     warnTitle = 'Warning'
@@ -172,6 +193,88 @@ Right-click the script and select ''Run as administrator''.'
     logUx = 'Installation options: {0}'
     logDone = 'Operation completed in {0}.'
     logNone = 'none'
+    btnExtras = 'Extra ISOs (WinPE / Windows) ({0})'
+    btnExtrasWtg = 'Extra ISOs: bootable drive only'
+    ttExtras = 'Add more WinPE or Windows Setup ISOs to the drive. Each one gets its own entry in the BIOS and UEFI boot menu.'
+    xpTitle = 'Extra ISOs (WinPE / Windows)'
+    xpHeader = 'Each ISO is added to the boot menu as a separate entry'
+    xpEmpty = 'No extra ISO yet. Click "Add ISO..." to add one.'
+    xpHint = 'WIM files are copied with their path in the ISO; if another file already uses that path, they are renamed to sources\wbs_peN.wim. Only ISOs that boot with the Windows Boot Manager can be added. Older WinPE versions may not start while Secure Boot is on. More than one Windows Setup ISO can be added as well.'
+    xpAdd = 'Add ISO...'
+    logXpNoneFw = 'Boot menu ({0}): no extra entry chosen, in {0} mode the main image starts without a menu'
+    xpPickOneFw = 'No {0} entry is chosen. In {0} mode no menu is shown and the main image starts directly.'
+    errXpNone = '{0}: choose at least one entry.'
+    errXpWinSetup = '{0}: the boot.wim of this Windows Setup ISO could not be prepared. Because another Windows Setup is on the drive, this ISO cannot be added. See the log for details.'
+    logXpWinInst = '{0}: install image -> {1}'
+    logBootWimSetup = 'boot.wim (index {0}): Setup will use {1}.'
+    logXpWin = '{0}: Windows Setup ISO. The setup options (Windows 11 requirement bypass, unattended setup) are applied to it.'
+    xpPickTools = 'BIOS tools'
+    xpPickEntries = 'WinPE entries'
+    xpPickSub = 'Choose what is added to the boot menu. WIM files of entries that are off are not copied.'
+    xpPickTitle = '{0}: boot menu entries'
+    xpPick = 'Entries {0}/{1}'
+    btnIso = 'USB → ISO'
+    isoTitle = 'Create an ISO from a USB drive'
+    isoSub = 'Works with drives prepared with WinBoot Studio. The ISO boots on BIOS and UEFI.'
+    isoDevice = 'USB drive'
+    isoOut = 'Save the ISO as'
+    btnIsoCreate = 'Create ISO'
+    isoInfo = 'Prepared with WinBoot Studio {0} on {1}'
+    isoModeSetup = 'Windows Setup'
+    isoModeWinpe = 'WinPE'
+    isoOverwrite = '{0} already exists. Replace it?'
+    errIsoNotWbs = 'This drive was not prepared with WinBoot Studio (or its preparation did not finish). An ISO can be made only from a drive prepared with WinBoot Studio 2.0 or later.'
+    errIsoWtg = 'An ISO cannot be made from a Windows To Go drive.'
+    errIsoChanged = 'The partitions of this drive were changed after WinBoot Studio prepared it, so an ISO cannot be made.'
+    errIsoNoOut = 'Choose a valid place to save the ISO file.'
+    errIsoSameDisk = 'The ISO can not be saved on the drive it is made from.'
+    errIsoSpace = 'Not enough free space in {0}: {1:N1} GB needed, {2:N1} GB free.'
+    errIsoNoBoot = 'No CD boot image was found on the drive (WinBoot\bios.img, WinBoot\uefi.img, boot\etfsboot.com, efi\microsoft\boot\efisys.bin). A bootable ISO cannot be made.'
+    stIsoRead = 'Reading the drive...'
+    stIsoBuild = 'Preparing the ISO file system...'
+    stIsoWrite = 'Writing {0}...'
+    dtIsoWrite = '{0} / {1}  -  time left {2}'
+    stIsoDone = 'Done. The ISO file is ready.'
+    logIsoStart = 'ISO: {0}  ->  {1}'
+    logIsoOpen = 'Partition {0} opened as {1} for reading'
+    logIsoFiles = '{0} files, {1:N2} GB ({2} files of the main partition were also on the boot partition; those of the boot partition are used)'
+    logIsoBoot = '{0} boot image: {1}'
+    logIsoNoPrompt = '{0}: the ISO starts without the "Press any key to boot from CD or DVD" prompt ({1})'
+    logIsoNoFw = 'No {0} boot image: the ISO will not start in {0} mode.'
+    logIsoDone = 'ISO written: {0} ({1})'
+    logWbsIdFail = 'The WinBoot Studio drive marker could not be written (USB -> ISO will not work with this drive): {0}'
+    errXpNoBcd = '{0}
+
+This ISO does not start a WIM file through the Windows Boot Manager (no suitable BCD entry), so it cannot be added to the boot menu.'
+    errXpDup = '{0} is already in the list or is the main image.'
+    errXpMax = 'At most {0} extra ISOs can be added.'
+    errXpName = 'Every ISO needs a menu name.'
+    errXpGone = 'The extra ISO cannot be found:
+{0}'
+    errXpBcd = 'The boot menu entry "{0}" could not be added.'
+    stXpPrepare = 'Preparing the extra ISOs...'
+    stXpMenu = 'Adding the extra ISOs to the boot menu...'
+    logXp = 'Boot menu ({2}): "{0}" -> {1}'
+    logXpSkip = '"{0}" was not added to the {1} boot menu: {2}'
+    logXpNoMenu = 'the main image has no such boot menu'
+    logXpArch = 'architecture {0}, {1} is needed'
+    logXpKept = '{0}: {1} file(s) that were already on the drive were kept'
+    logXpAdd = 'Extra ISO: {0} | Arch: {1} | Boot: {2} | Entries: {3}'
+    logXpPlan = 'Extra ISO: "{0}" | {1} | {2} | {3} | {4}'
+    logXpMade = 'Extra ISO: the ISO has no usable {0} boot menu, the entry was made from the {1} one ({2})'
+    xpDefault = 'Default entry (boots when the wait is over)'
+    xpTimeout = 'Boot menu wait (seconds)'
+    xpTimeoutZero = '0 seconds: the menu is not shown and the default entry boots at once.'
+    xpDefMain = 'Main image'
+    errXpTimeout = 'The boot menu wait must be a number from 0 to 999 seconds.'
+    logXpBoot = 'Boot menu ({0}): default "{1}", wait {2} s'
+    xpMainName = 'Menu name of the main image'
+    logXpMainName = 'Boot menu ({0}): the main image is shown as "{1}"'
+    logXpMainKept = 'Boot menu ({0}): the main image has {1} entries of its own, their names were kept'
+    logXpToolsFound = 'Extra ISO: {0} BIOS tools found'
+    logXpToolsName = '{0}: {1} tools'
+    logXpToolsMain = '{0}: the BIOS tools go to the main menu (the main image''s boot manager, {1}, may not show a tools menu)'
+    logXpTool = 'Boot menu (BIOS): tool "{0}" -> \{1}'
     helpText = 'HOW TO USE
 
 1. Plug in your USB drive. It appears automatically in "Target device".
@@ -183,14 +286,14 @@ Right-click the script and select ''Run as administrator''.'
    - or install.wim / install.esd from the "sources" folder of an extracted setup.
 
 3. Mode:
-   - Bootable disk: Windows setup disk, or the WinPE ISO written to the drive.
+   - Bootable disk: makes a Windows Setup or WinPE USB drive.
    - Windows To Go: a portable Windows that runs directly from the drive.
 
 4. Partition layout:
    - Automatic: the best layout is chosen for the image (recommended).
    All three layouts work with Secure Boot.
    - FAT32 + NTFS: boots on BIOS and UEFI.
-     Windows: boot files on FAT32, setup files on NTFS (install.wim > 4 GB is fine).
+     Windows: boot files on FAT32, setup files on NTFS (install.wim over 4 GB is supported).
      WinPE: the ISO goes to FAT32, the rest of the drive becomes an NTFS data partition.
    - UEFI:NTFS: a small hidden UEFI:NTFS partition plus the whole ISO on NTFS.
      Needed when the image has files of 4 GB or more.
@@ -201,7 +304,590 @@ Right-click the script and select ''Run as administrator''.'
    create a local account, skip privacy questions, disable BitLocker or use your
    own AutoUnattend.xml.
 
-7. Confirm the warning. ALL DATA ON THE SELECTED DRIVE WILL BE ERASED.'
+7. Extra ISOs (optional, Bootable disk mode): with "Extra ISOs (WinPE / Windows)"
+   more WinPE and Windows Setup ISOs can be put on the same drive (multiboot USB).
+   - Each one gets its own entry in the BIOS and UEFI boot menu. If another WIM file
+     already uses the same path, the new one is renamed automatically.
+   - "Entries" chooses which WinPEs and BIOS tools (MemTest86+, Grub4Dos, ...) of an
+     ISO go to the menu. The WIM files of the others are not copied.
+   - The main image''s menu name, the default entry and the menu timeout can be set.
+   - Every Windows Setup ISO installs its own Windows; the setup options of step 6
+     apply to it too.
+   - Extra ISOs are added to the drive''s main boot menu. An ISO''s own menus (e.g. the
+     Strelec menu opened from Grub4Dos) are not changed and show only its own entries.
+
+8. Confirm the warning. ALL DATA ON THE SELECTED DRIVE WILL BE ERASED.
+   Files blocked by the antivirus (some WinPE tools) are skipped and listed in the
+   Log; the drive is still made, only those tools are missing.
+
+9. USB -> ISO (optional): makes a bootable ISO file (BIOS and UEFI) from a drive
+   prepared with WinBoot Studio, extra ISOs included. Not possible for Windows To Go
+   drives, or for drives whose partitions were changed afterwards.'
+}
+$Lang['it'] = @{
+    langName = 'Italiano'
+    subtitle = 'Creazione USB Avviabile per Installazione di Windows, WinPE e Windows To Go'
+    btnAbout = 'Informazioni'
+    cardSource = 'Sorgente e Destinazione'
+    cardOptions = 'Opzioni'
+    lblImage = 'Immagine di avvio (ISO oppure install.wim / install.esd)'
+    imgPlaceholder = 'Seleziona un'' immagine ISO per iniziare.'
+    btnBrowse = 'Sfoglia...'
+    lblDevice = 'Unità di destinazione'
+    devNoneItem = 'Nessuna unità trovata'
+    tgListHDD = 'Visualizza hard disk USB'
+    tgListVHD = 'Visualizza dischi virtuali (VHD/VHDX)'
+    noteSafe = 'I dischi di Sistema e Avvio non appariranno mai nella loista'
+    removable = 'Rimuovibile'
+    fixed = 'Fisso'
+    lblMode = 'Modalità'
+    modeBoot = 'Disco di avvio'
+    modeWTG = 'Windows To Go'
+    lblLayout = 'Layout delle partizioni (tutte e 3 supportano Secure Boot)'
+    layAuto = 'Automatico'
+    layDual = 'FAT32 + NTFS'
+    layUefi = 'UEFI:NTFS'
+    hintAuto = 'Automatico: {0}. '
+    hintDualWin = 'Partizione di avvio in FAT32 + installazione in NTFS. Si avvia su sistemi BIOS e UEFI.'
+    hintDualPe = 'L''immagine ISO viene scritta in FAT32; lo spazio libero diventa una partizione dati NTFS..'
+    hintUefi = 'Partizione UEFI:NTFS nascosta + intera ISO su NTFS. Sono supportati file di dimensioni superiori a 4 GB..'
+    hintWtg = 'Partizione di sistema in FAT32 + partizione di Windows in NTFS.'
+    hintDualBad = 'Questa immagine contiene file di dimensioni pari o superiori a 4 GB: non è possibile utilizzare FAT32 + NTFS..'
+    lblScheme = 'Schema partizione'
+    lblFS = 'File system'
+    hintScheme = 'MBR: BIOS + UEFI   |   GPT: solo UEFI'
+    lblLabel = 'Etichetta volume'
+    lblCluster = 'Dimensione cluster'
+    clDefault = 'Predefinito'
+    bytes = 'byte'
+    kb = 'KB'
+    tgQuick = 'Formattazione veloce'
+    btnLog = 'Log'
+    btnStart = 'AVVIO'
+    btnClose = 'Chiudi'
+    btnCancel = 'Annulla'
+    ready = 'Pronto'
+    devFound = '{0} dispositivo(i) trovato(i)'
+    devNone = 'Nessun dispositivo trovato. Collega un''unità USB o abilita l''opzione "Mostra unità USB"..'
+    disk = 'Disco'
+    ttRefresh = 'Aggiorna elenco dei dispositivi'
+    pickTitle = 'Seleziona un''immagine ISO oppure il file install.wim/install.esd dalla cartella di installazione estratta.'
+    fltAll = 'Immagini'
+    fltIso = 'Immagini ISO'
+    fltWim = 'Immagine installazione di Windows'
+    fltXml = 'File XML'
+    infoWindows = 'Installazione di Windows  |  {0}  |  {1} edizione(i)  |  {2}'
+    infoPe = 'WinPE ISO  |  {0}  |  file più grande {1}'
+    infoWim = 'Installa solo l''immagine (Windows To Go)  |  {0}  |  {1} edizione(i)'
+    stScan = 'Analisi dell''immagine...'
+    scanOk = 'Immagine pronta: {0}'
+    logImage = 'Immagine: {0} | Tipo: {1} | Etichetta: {2} | Edizioni: {3} | Arch: {4} | Build: {5}'
+    stPrepare = 'Preparazione...'
+    stPartition = 'Partizionamento del dispositivo ({0})...'
+    stFormatBoot = 'Formattazione partizione FAT32...'
+    stFormatMain = 'Formattazione partizione {0}...'
+    stUefi = 'Scrittura partizione UEFI:NTFS...'
+    stCopy = 'Copia dei file...'
+    dtCopy = '{0}  -  {1} restanti'
+    stApply = 'Applicazione immagine di Windows (indice {0})...'
+    stBcd = 'Configurazione menu di avvio...'
+    stBcdboot = 'Installazione file di avvio...'
+    stUnattend = 'Scrittura file unattend...'
+    stBootWim = 'Rimozione dei requisiti di Windows 11 da boot.wim...'
+    logBootWim = 'boot.wim (indice {0}): I controlli dei requisiti di Windows 11 sono stati disattivati nel registro di sistema..'
+    logBootWimFail = 'boot.wim non può essere modificato ({0}). Il metodo AutoUnattend.xml è ancora in uso.'
+    logBootWimSpace = 'Spazio libero insufficiente su {0} per modificare boot.wim. Il metodo AutoUnattend.xml è ancora in uso.'
+    stFinal = 'Finalizzazione, attendere prego...'
+    stDone = 'Completato. L''unità è pronta.'
+    stCancelling = 'Annullamento, attendere prego...'
+    stCancelled = 'Operazione annullata.'
+    stFailed = 'Operazione fallita.'
+    logCopy = 'Copia di: {0}'
+    logCopyBlocked = 'Saltato, l''antivirus non ne consente la lettura: {0}'
+    logCopyBlockedSum = '{0} file bloccati dall''antivirus sono stati esclusi. L''unità viene comunque creata; mancheranno solo gli strumenti contenuti in quei file.'
+    stDoneBlocked = 'Completato, ma {0} file bloccati dall''antivirus sono stati esclusi (vedi il Log).'
+    logWritten = '{0} scritto.'
+    errTitle = 'Errore'
+    warnTitle = 'Avviso'
+    errNotBootable = 'Questa immagine non è avviabile (non contiene bootmgr o EFI\Boot loader) e non include install.wim/esd..'
+    errSwm = 'Le immagini divise (install.swm) non sono supportate.'
+    errFat32Big = 'Questa immagine non può essere scritta con il formato FAT32 + NTFS (il file ha una dimensione pari o superiore a 4 GB oppure i dati sono troppo grandi per FAT32). Utilizzare UEFI:NTFS o Automatico.'
+    errTooSmall = 'Il dispositivo di destinazione è troppo piccolo. Richiesto: {0:N1} GB, disponibile: {1:N1} GB.'
+    errDiskpart = 'Diskpart non riuscito (codice di uscita {0}).'
+    errDism = 'DISM non riuscito (codice di uscita {0}).'
+    errBcdboot = 'BCDBoot non riuscito (codice di uscita {0}).'
+    errMount = 'Impossibile montare l''immagine ISO.'
+    errNoLetter = 'Impossibile assegnare una lettera di unità alla nuova partizione.'
+    errSameDisk = 'L''immagine selezionata si trova sul dispositivo di destinazione. Scegli un altro dispositivo o sposta l''immagine..'
+    errNoDevice = 'Seleziona un dispositivo di destinazione.'
+    errNoImage = 'Seleziona prima un''immagine.'
+    errWtgNeedsWin = 'Windows To Go richiede un''immagine di Windows contenente il file install.wim o install.esd..'
+    errNeedsBoot = 'Questa immagine contiene solo install.wim/esd. Con essa è possibile installare solo Windows To Go..'
+    errUefiImg = 'L''immagine UEFI:NTFS incorporata è danneggiata (mancata corrispondenza SHA-256).'
+    errUefiPart = 'Impossibile creare o verificare la partizione UEFI:NTFS.'
+    errUser = 'Nome utente non valido. Utilizzare al massimo 20 caratteri e nessuno di quaesti: " / \ [ ] : ; | = , + * ? < > @'
+    errCustom = 'Seleziona un file AutoUnattend.xml valido..'
+    warnErase = 'L''INTERO DISCO SOTTOSTANTE VERRÀ CANCELLATO, COMPRESE TUTTE LE SUE PARTIZIONI:
+
+{0}
+
+Vuoi continuare?'
+    lblParts = 'Partizioni:'
+    noParts = 'nessuna'
+    noLabel = 'Nessuna etichetta'
+    askCancel = 'Vuoi annullare l''operazione corrente?\in\Il dispositivo potrebbe rimanere inutilizzabile.'
+    wtgRemovable = 'Il dispositivo selezionato viene riconosciuto come un''unità flash rimovibile. Windows To Go potrebbe risultare lento su di esso e alcune funzionalità potrebbero non funzionare correttamente.
+
+Continuare comunque?'
+    uxTitle = 'Windows User Experience'
+    uxHeader = 'Personalizza l''installazione di Windows'
+    uxReq = 'Rimuove il requisito di 4 GB o più di RAM, Secure Boot e TPM 2.0 (+ auto.cmd per gli aggiornamenti)'
+    uxMSA = 'Rimuovere il requisito di un account Microsoft online.'
+    uxLocal = 'Crea un account locale con questo nome utente:'
+    uxRegional = 'Utilizza le impostazioni regionali di questo computer (tastiera, lingua, fuso orario).'
+    uxPrivacy = 'Disattiva la raccolta dati (salta le domande sulla privacy)'
+    uxBitLocker = 'Disabilita la crittografia automatica del dispositivo BitLocker'
+    uxSan = 'Impedisci a Windows To Go di accedere ai dischi interni'
+    uxCustom = 'Utilizza il mio file AutoUnattend.xml:'
+    btnOK = 'OK'
+    btnCancelDlg = 'Annulla'
+    btnYes = 'Sì'
+    btnNo = 'No'
+    btnContinue = 'Elimina e Inizia'
+    btnCloseDlg = 'Chiudi'
+    edTitle = 'Windows edition'
+    edLabel = 'Seleziona l''edizione di Windows da installare sull''unità Windows To Go.:'
+    logTitle = 'Log'
+    btnClear = 'pulisci'
+    btnSave = 'Salva'
+    aboutTitle = 'Informazioni'
+    aboutBy = 'Questa applicazione è stata creata da Abdullah ERTÜRK.'
+    credits = 'Basato sul lavoro di: @rpo, @freddie-o, @BAU & @abbodi1406, @mustafa-gotr (bensuslu11). auto.cmd: AveYo. UEFI:NTFS: Pete Batard (GPLv2+).'
+    uacFail = 'L''elevazione dei privilegi di amministratore tramite UAC non è riuscita!
+
+Fare clic con il pulsante destro del mouse sullo script e selezionare "Esegui come amministratore".'
+    uiFail = 'Impossibile compilare l''interfaccia utente:'
+    logStart = '{0} v{1} avviato - Windows {2}'
+    logDev = 'Dispositivo di destinazione: {0}'
+    logMode = 'Modo: {0} | Layout: {1} | Schema: {2} | File system: {3} | Cluster: {4} | Etichetta: {5} | Veloce: {6}'
+    logEdition = 'Edizione: {0} (indice {1})'
+    logUx = 'Opzioni installazione: {0}'
+    logDone = 'Operazione completata in {0}.'
+    logNone = 'none'
+    btnExtras = 'ISO aggiuntive (WinPE / Windows) ({0})'
+    btnExtrasWtg = 'ISO aggiuntive: solo disco avviabile'
+    ttExtras = 'Aggiungi altre ISO WinPE o di installazione di Windows all''unità. Ognuna ottiene una propria voce nel menu di avvio BIOS e UEFI.'
+    xpTitle = 'ISO aggiuntive (WinPE / Windows)'
+    xpHeader = 'Ogni ISO ottiene una propria voce nel menu di avvio, accanto all''immagine principale'
+    xpEmpty = 'Nessuna ISO aggiuntiva. Fai clic su "Aggiungi ISO..." per aggiungerne una.'
+    xpHint = 'I file WIM mantengono il proprio percorso sull''unità (vengono rinominati in sources\wbs_peN.wim solo se il percorso è già in uso). Si possono aggiungere solo ISO avviate dal Windows Boot Manager. Le versioni WinPE più vecchie potrebbero non avviarsi con l''Avvio protetto attivo. Si possono aggiungere anche ISO di installazione di Windows, anche più di una: ognuna installa il proprio Windows.'
+    xpAdd = 'Aggiungi ISO...'
+    logXpNoneFw = 'Menu di avvio ({0}): nessuna voce aggiuntiva scelta, quindi in modalità {0} l''immagine principale si avvia senza menu'
+    xpPickOneFw = 'Nessuna voce {0} scelta. Un PC avviato in modalità {0} non mostrerà queste voci e avvierà direttamente l''immagine principale.'
+    errXpNone = '{0}: scegli almeno una voce.'
+    errXpWinSetup = '{0}: impossibile preparare il boot.wim di questa ISO di installazione di Windows, quindi non è possibile indicare al programma di installazione quale immagine usare (sull''unità c''è un''altra installazione di Windows). La causa è indicata nel log.'
+    logXpWinInst = '{0}: immagine di installazione -> {1}'
+    logBootWimSetup = 'boot.wim (indice {0}): il programma di installazione viene avviato con la propria immagine ({1}).'
+    logXpWin = '{0}: ISO di installazione di Windows. Le opzioni di installazione (aggiramento dei requisiti di Windows 11, installazione automatica) vengono applicate a essa.'
+    xpPickTools = 'Strumenti BIOS'
+    xpPickEntries = 'Voci WinPE'
+    xpPickSub = 'Scegli cosa aggiungere al menu di avvio. I file WIM delle voci disattivate non vengono copiati.'
+    xpPickTitle = '{0}: voci del menu di avvio'
+    xpPick = 'Voci {0}/{1}'
+    btnIso = 'USB → ISO'
+    isoTitle = 'Crea un''ISO da un''unità USB'
+    isoSub = 'Solo per unità preparate con WinBoot Studio. L''ISO si avvia in BIOS e UEFI.'
+    isoDevice = 'Unità USB'
+    isoOut = 'Salva l''ISO come'
+    btnIsoCreate = 'Crea ISO'
+    isoInfo = 'Preparata con WinBoot Studio {0} il {1}'
+    isoModeSetup = 'Installazione di Windows'
+    isoModeWinpe = 'WinPE'
+    isoOverwrite = '{0} esiste già. Sostituirlo?'
+    errIsoNotWbs = 'Questa unità non è stata preparata con WinBoot Studio (oppure la preparazione non è terminata). Un''ISO può essere creata solo da un''unità preparata con WinBoot Studio 2.0 o successivo.'
+    errIsoWtg = 'Questa è un''unità Windows To Go. Non è possibile crearne un''ISO.'
+    errIsoChanged = 'Le partizioni di questa unità sono cambiate da quando WinBoot Studio l''ha preparata. Non è possibile crearne un''ISO.'
+    errIsoNoOut = 'Scegli una posizione valida in cui salvare il file ISO.'
+    errIsoSameDisk = 'L''ISO non può essere salvata sull''unità da cui viene creata.'
+    errIsoSpace = 'Spazio libero insufficiente in {0}: servono {1:N1} GB, liberi {2:N1} GB.'
+    errIsoNoBoot = 'Nessuna immagine di avvio CD trovata sull''unità (WinBoot\bios.img, WinBoot\uefi.img, boot\etfsboot.com, efi\microsoft\boot\efisys.bin). L''ISO non si avvierebbe.'
+    stIsoRead = 'Lettura dell''unità...'
+    stIsoBuild = 'Preparazione del file system dell''ISO...'
+    stIsoWrite = 'Scrittura di {0}...'
+    dtIsoWrite = '{0} / {1}  -  tempo rimanente {2}'
+    stIsoDone = 'Completato. Il file ISO è pronto.'
+    logIsoStart = 'ISO: {0}  ->  {1}'
+    logIsoOpen = 'Partizione {0} aperta come {1} per la lettura'
+    logIsoFiles = '{0} file, {1:N2} GB ({2} file della partizione principale erano anche nella partizione di avvio; sono usati quelli della partizione di avvio)'
+    logIsoBoot = 'Immagine di avvio {0}: {1}'
+    logIsoNoPrompt = '{0}: l''ISO si avvia senza la richiesta "Press any key to boot from CD or DVD" ({1})'
+    logIsoNoFw = 'Nessuna immagine di avvio {0}: l''ISO non si avvierà in modalità {0}.'
+    logIsoDone = 'ISO scritta: {0} ({1})'
+    logWbsIdFail = 'Impossibile scrivere il contrassegno di WinBoot Studio sull''unità (USB -> ISO non funzionerà con questa unità): {0}'
+    errXpNoBcd = '{0}
+
+Questa ISO non avvia un file WIM tramite il Windows Boot Manager (nessuna voce BCD adatta), quindi non può essere aggiunta al menu di avvio.'
+    errXpDup = '{0} è già nell''elenco o è l''immagine principale.'
+    errXpMax = 'Si possono aggiungere al massimo {0} ISO aggiuntive.'
+    errXpName = 'Ogni ISO deve avere un nome nel menu.'
+    errXpGone = 'Impossibile trovare la ISO aggiuntiva:
+{0}'
+    errXpBcd = 'Impossibile aggiungere la voce di avvio "{0}".'
+    stXpPrepare = 'Preparazione delle ISO aggiuntive...'
+    stXpMenu = 'Aggiunta delle ISO aggiuntive al menu di avvio...'
+    logXp = 'Menu di avvio ({2}): "{0}" -> {1}'
+    logXpSkip = '"{0}" non è stata aggiunta al menu di avvio {1}: {2}'
+    logXpNoMenu = 'l''immagine principale non ha questo menu di avvio'
+    logXpArch = 'architettura {0}, è necessaria {1}'
+    logXpKept = '{0}: {1} file già presenti sull''unità sono stati mantenuti'
+    logXpAdd = 'ISO aggiuntiva: {0} | Arch: {1} | Avvio: {2} | Voci: {3}'
+    logXpPlan = 'ISO aggiuntiva: "{0}" | {1} | {2} | {3} | {4}'
+    logXpMade = 'ISO aggiuntiva: la ISO non ha un menu di avvio {0} utilizzabile, la voce è stata creata da quella {1} ({2})'
+    xpDefault = 'Voce predefinita (si avvia allo scadere dell''attesa)'
+    xpTimeout = 'Attesa del menu di avvio (secondi)'
+    xpTimeoutZero = '0 secondi: il menu non viene mostrato e si avvia subito la voce predefinita.'
+    xpDefMain = 'Immagine principale'
+    errXpTimeout = 'L''attesa del menu di avvio deve essere un numero da 0 a 999 secondi.'
+    logXpBoot = 'Menu di avvio ({0}): predefinita "{1}", attesa {2} s'
+    xpMainName = 'Nome nel menu dell''immagine principale'
+    logXpMainName = 'Menu di avvio ({0}): l''immagine principale appare come "{1}"'
+    logXpMainKept = 'Menu di avvio ({0}): l''immagine principale ha {1} voci proprie, i loro nomi non sono stati cambiati'
+    logXpToolsFound = 'ISO aggiuntiva: trovati {0} strumenti BIOS'
+    logXpToolsName = '{0}: {1} strumenti'
+    logXpToolsMain = '{0}: gli strumenti BIOS vanno nel menu principale (il boot manager dell''immagine principale, {1}, potrebbe non mostrare il menu strumenti)'
+    logXpTool = 'Menu di avvio (BIOS): strumento "{0}" -> \{1}'
+    helpText = 'COME SI UTILIZZA
+
+1. Collega la tua unità USB. Verrà visualizzata automaticamente in "Dispositivo di destinazione".
+   Le unità HDD/SSD USB e i dischi VHD/VHDX vengono visualizzati quando lo slide corrispondente è attivo.
+
+2. Fai clic su "Sfoglia..." e scegli:
+   - un''immagine ISO di installazione di Windows,
+   - un''immagine ISO avviabile WinPE (Hiren''s, Strelec, recovery tools, ...),
+   - oppure il file install.wim / install.esd dalla cartella "sources" di un programma di installazione estratto.
+
+3. Modalità:
+   - Disco di avvio: Disco di installazione di Windows o immagine ISO di WinPE scritta sull''unità.
+   - Windows To Go: una versione portatile di Windows che viene eseguita direttamente dall''unità.
+
+4. Disposizione delle partizioni:
+   - Automatico: Viene scelto il layout migliore per l''immagine (consigliato).
+   Tutti e tre i layout funzionano con Secure Boot.
+   - FAT32 + NTFS: si avvia su sistemi BIOS e UEFI.
+     Windows:  file di avvio si trovano su FAT32, mentre i file di installazione su NTFS (install.wim > 4 GB va bene)..
+     WinPE: L''immagine ISO viene formattata in FAT32, mentre il resto del disco diventa una partizione dati NTFS.
+   - UEFI:NTFS: una piccola partizione UEFI:NTFS nascosta più l''intera ISO su NTFS.
+     Necessario quando l''immagine contiene file di dimensioni pari o superiori a 4 GB.
+
+5. Schema partizione: MBR si avvia su sistemi BIOS e UEFI, GPT solo su sistemi.
+
+6. Fai clic su AVVIA. Per le immagini di Windows puoi rimuovere i requisiti di Windows 11,
+   crea un account locale, salta le domande sulla privacy, disabilita BitLocker o usa il tuo
+   file AutoUnattend.xml.
+
+7. ISO aggiuntive (facoltative, modalità Disco avviabile): con "ISO aggiuntive (WinPE / Windows)"
+   si possono mettere altre ISO WinPE e di installazione di Windows sulla stessa unità (USB multiboot).
+   - Ognuna ottiene una propria voce nel menu di avvio BIOS e UEFI; il suo file WIM viene
+     rinominato automaticamente se il suo percorso è già usato.
+   - "Voci" sceglie quali WinPE e strumenti BIOS (MemTest86+, Grub4Dos, ...) di una ISO
+     vanno nel menu. I file WIM degli altri non vengono copiati.
+   - Si possono impostare il nome nel menu dell''immagine principale, la voce predefinita
+     e il tempo di attesa del menu.
+   - Ogni ISO di installazione di Windows installa il proprio Windows; anche le opzioni
+     di installazione del punto 6 si applicano ad essa.
+   - Le ISO aggiuntive vengono aggiunte al menu di avvio principale dell''unità. I menu propri
+     di una ISO (ad es. il menu Strelec aperto da Grub4Dos) non vengono modificati e mostrano
+     solo le sue voci.
+
+8. Conferma l''avviso. TUTTI I DATI PRESENTI SULL''UNITÀ SELEZIONATA VERRANNO CANCELLATI.
+   I file bloccati dall''antivirus (alcuni strumenti WinPE) vengono saltati ed elencati nel
+   Log; l''unità viene comunque creata, mancheranno solo quegli strumenti.
+
+9. USB -> ISO (facoltativo): crea un file ISO avviabile (BIOS e UEFI) da un''unità preparata
+   con WinBoot Studio, ISO aggiuntive incluse. Non è possibile per le unità Windows To Go
+   o per le unità le cui partizioni sono state modificate in seguito.'
+}
+$Lang['ko'] = @{
+    langName = 'Korean'
+    subtitle = 'Windows 설치, WinPE 및 Windows To Go용 부팅 가능한 USB 제작 도구'
+    btnAbout = '정보'
+    cardSource = '원본 및 대상'
+    cardOptions = '옵션'
+    lblImage = '부팅 이미지 (ISO 또는 install.wim / install.esd)'
+    imgPlaceholder = '시작하려면 ISO 이미지를 선택하세요.'
+    btnBrowse = '찾아보기...'
+    lblDevice = '대상 장치'
+    devNoneItem = '장치를 찾을 수 없음'
+    tgListHDD = 'USB 하드 드라이브 표시'
+    tgListVHD = '가상 디스크 (VHD/VHDX) 표시'
+    noteSafe = '시스템 디스크 및 부팅 디스크는 목록에 표시되지 않습니다.'
+    removable = '이동식 장치'
+    fixed = '고정식'
+    lblMode = '모드'
+    modeBoot = '부팅 가능한 디스크'
+    modeWTG = 'Windows To Go'
+    lblLayout = '파티션 레이아웃 (3가지 모두 보안 부팅 지원)'
+    layAuto = '자동'
+    layDual = 'FAT32 + NTFS'
+    layUefi = 'UEFI:NTFS'
+    hintAuto = '자동: {0}. '
+    hintDualWin = 'FAT32 부팅 파티션 + NTFS 설치 파티션. BIOS 및 UEFI에서 부팅 가능합니다.'
+    hintDualPe = 'ISO가 FAT32 파티션에 기록되며, 남은 공간은 NTFS 데이터 파티션으로 구성됩니다.'
+    hintUefi = '숨겨진 UEFI:NTFS 파티션 + NTFS 파티션에 전체 ISO 저장. 4GB 이상의 파일도 지원됩니다.'
+    hintWtg = 'FAT32 시스템 파티션 + NTFS Windows 파티션.'
+    hintDualBad = '이미지에 4GB 이상의 파일이 포함되어 있어 FAT32 + NTFS 방식을 사용할 수 없습니다.'
+    lblScheme = '파티션 구성표'
+    lblFS = '파일 시스템'
+    hintScheme = 'MBR: BIOS + UEFI   | GPT: UEFI 전용'
+    lblLabel = '볼륨 레이블'
+    lblCluster = '클러스터 크기'
+    clDefault = '기본값'
+    bytes = '바이트'
+    kb = 'KB'
+    tgQuick = '빠른 포맷'
+    btnLog = '로그'
+    btnStart = '시작'
+    btnClose = '닫기'
+    btnCancel = '취소'
+    ready = '준비됨'
+    devFound = '{0}개의 장치를 찾았습니다.'
+    devNone = '장치를 찾을 수 없습니다. USB 드라이브를 연결하거나 "USB 하드 드라이브 표시" 옵션을 활성화하세요.'
+    disk = '디스크'
+    ttRefresh = '장치 목록 새로 고침'
+    pickTitle = 'ISO 이미지 또는 압축 해제된 설치 폴더 내의 install.wim/install.esd 파일을 선택하세요.'
+    fltAll = '이미지'
+    fltIso = 'ISO 이미지'
+    fltWim = 'Windows 설치 이미지'
+    fltXml = 'XML 파일'
+    infoWindows = 'Windows 설치  | {0}  | {1}개 에디션  | {2}'
+    infoPe = 'WinPE ISO  | {0}  | 가장 큰 파일: {1}'
+    infoWim = '설치 이미지만 (Windows To Go)  | {0}  | {1}개 에디션'
+    stScan = '이미지 분석 중...'
+    scanOk = '이미지 준비 완료: {0}'
+    logImage = '이미지: {0} | 유형: {1} | 레이블: {2} | 에디션: {3} | 아키텍처: {4} | 빌드: {5}'
+    stPrepare = '준비 중...'
+    stPartition = '장치 파티션 작업 중 ({0})...'
+    stFormatBoot = 'FAT32 파티션 포맷 중...'
+    stFormatMain = '{0} 파티션 포맷 중...'
+    stUefi = 'UEFI:NTFS 파티션 기록 중...'
+    stCopy = '파일 복사 중...'
+    dtCopy = '{0}  -  {1} 남음'
+    stApply = 'Windows 이미지 적용 중 (인덱스 {0})...'
+    stBcd = '부팅 메뉴 구성 중...'
+    stBcdboot = '부팅 파일 설치 중...'
+    stUnattend = '무인 설치 파일 기록 중...'
+    stBootWim = 'boot.wim에서 Windows 11 요구 사항 제거 중...'
+    logBootWim = 'boot.wim (인덱스 {0}): 레지스트리에서 Windows 11 요구 사항 확인 기능이 비활성화되었습니다.'
+    logBootWimFail = 'boot.wim을 변경할 수 없습니다 ({0}). AutoUnattend.xml 방식이 계속 사용됩니다.'
+    logBootWimSpace = 'boot.wim을 변경하기 위한 {0}의 여유 공간이 부족합니다. AutoUnattend.xml 방식이 계속 사용됩니다.'
+    stFinal = '마무리 중입니다. 잠시만 기다려 주세요...'
+    stDone = '완료되었습니다. 드라이브를 사용할 수 있습니다.'
+    stCancelling = '취소 중입니다. 잠시만 기다려 주세요...'
+    stCancelled = '작업이 취소되었습니다.'
+    stFailed = '작업에 실패했습니다.'
+    logCopy = '복사 중: {0}'
+    logCopyBlocked = '건너뜀, 바이러스 백신이 읽기를 허용하지 않습니다: {0}'
+    logCopyBlockedSum = '바이러스 백신이 차단한 파일 {0}개를 제외했습니다. 드라이브는 그대로 만들어지며, 해당 파일의 도구만 빠집니다.'
+    stDoneBlocked = '완료되었지만 바이러스 백신이 차단한 파일 {0}개가 제외되었습니다(로그 참조).'
+    logWritten = '{0} 기록됨.'
+    errTitle = '오류'
+    warnTitle = '경고'
+    errNotBootable = '이 이미지는 부팅이 불가능합니다 (bootmgr 또는 EFI 부트 로더가 없음). 또한 install.wim/esd 파일도 포함되어 있지 않습니다.'
+    errSwm = '분할 이미지 (install.swm)는 지원되지 않습니다.'
+    errFat32Big = '이 이미지는 FAT32 + NTFS 레이아웃으로 기록할 수 없습니다 (4GB 이상의 파일이 포함되어 있거나, 데이터가 너무 커서 FAT32 형식에 맞지 않음). ''UEFI:NTFS'' 또는 ''자동'' 옵션을 사용하세요.'
+    errTooSmall = '대상 장치의 용량이 너무 작습니다. 필요한 용량: {0:N1} GB, 사용 가능한 용량: {1:N1} GB.'
+    errDiskpart = 'Diskpart 작업에 실패했습니다 (종료 코드 {0}).'
+    errDism = 'DISM 작업에 실패했습니다 (종료 코드 {0}).'
+    errBcdboot = 'BCDBoot 작업에 실패했습니다 (종료 코드 {0}).'
+    errMount = 'ISO 이미지를 마운트할 수 없습니다.'
+    errNoLetter = '새 파티션에 드라이브 문자를 할당할 수 없습니다.'
+    errSameDisk = '선택한 이미지가 대상 장치에 있습니다. 다른 장치를 선택하거나 이미지를 이동하세요.'
+    errNoDevice = '대상 장치를 선택하세요.'
+    errNoImage = '먼저 이미지를 선택하세요.'
+    errWtgNeedsWin = 'Windows To Go를 사용하려면 install.wim 또는 install.esd 파일이 포함된 Windows 이미지가 필요합니다.'
+    errNeedsBoot = '이 이미지에는 install.wim/esd 파일만 포함되어 있습니다. 이 이미지로는 Windows To Go만 생성할 수 있습니다.'
+    errUefiImg = '포함된 UEFI:NTFS 이미지가 손상되었습니다 (SHA-256 불일치).'
+    errUefiPart = 'UEFI:NTFS 파티션을 생성하거나 확인할 수 없습니다.'
+    errUser = '잘못된 사용자 이름입니다. 최대 20자까지 입력할 수 있으며, 다음 문자는 사용할 수 없습니다: " / \ [ ] : ; | = , + * ? < > @'
+    errCustom = '올바른 AutoUnattend.xml 파일을 선택하세요.'
+    warnErase = '아래 디스크의 모든 파티션을 포함하여 디스크 전체가 삭제됩니다:
+
+{0}
+
+계속하시겠습니까?'
+    lblParts = '파티션:'
+    noParts = '없음'
+    noLabel = '레이블 없음'
+    askCancel = '현재 작업을 취소하시겠습니까?
+
+이 경우 장치를 사용할 수 없는 상태가 될 수 있습니다.'
+    wtgRemovable = '선택한 장치가 이동식 플래시 드라이브로 인식되었습니다. 이 장치에서는 Windows To Go가 느리게 작동하거나 일부 기능이 제대로 작동하지 않을 수 있습니다.
+
+계속하시겠습니까?'
+    uxTitle = 'Windows 사용자 환경'
+    uxHeader = 'Windows 설치 사용자 지정'
+    uxReq = '4GB 이상의 RAM, 보안 부팅 및 TPM 2.0 요구 사항 제거 (+ 업그레이드용 auto.cmd)'
+    uxMSA = '온라인 Microsoft 계정 필수 요구 사항 제거'
+    uxLocal = '다음 사용자 이름으로 로컬 계정 생성:'
+    uxRegional = '이 컴퓨터의 지역 설정 (키보드, 로케일, 시간대) 사용'
+    uxPrivacy = '데이터 수집 비활성화 (개인정보 관련 질문 건너뛰기)'
+    uxBitLocker = 'BitLocker 자동 장치 암호화 비활성화'
+    uxSan = 'Windows To Go가 내부 디스크에 접근하지 못하도록 차단'
+    uxCustom = '사용자 지정 AutoUnattend.xml 파일 사용:'
+    btnOK = '확인'
+    btnCancelDlg = '취소'
+    btnYes = '예'
+    btnNo = '아니요'
+    btnContinue = '삭제 후 시작'
+    btnCloseDlg = '닫기'
+    edTitle = 'Windows 에디션'
+    edLabel = 'Windows To Go 드라이브에 설치할 Windows 에디션 선택:'
+    logTitle = '로그'
+    btnClear = '지우기'
+    btnSave = '저장'
+    aboutTitle = '정보'
+    aboutBy = '이 애플리케이션은 Abdullah ERTÜRK이 제작했습니다.'
+    credits = '다음 사용자들의 작업을 기반으로 함: @rpo, @freddie-o, @BAU & @abbodi1406, @mustafa-gotr (bensuslu11). auto.cmd: AveYo. UEFI:NTFS: Pete Batard (GPLv2+).'
+    uacFail = '관리자 권한을 위한 UAC 권한 상승에 실패했습니다!
+
+스크립트를 마우스 오른쪽 버튼으로 클릭하고 ''관리자 권한으로 실행''을 선택하세요.'
+    uiFail = '사용자 인터페이스를 구성할 수 없습니다:'
+    logStart = '{0} v{1} 시작됨 - Windows {2}'
+    logDev = '대상 장치: {0}'
+    logMode = '모드: {0} | 레이아웃: {1} | 구성표: {2} | 파일 시스템: {3} | 클러스터: {4} | 레이블: {5} | 빠른 포맷: {6}'
+    logEdition = '에디션: {0} (인덱스 {1})'
+    logUx = '설치 옵션: {0}'
+    logDone = '{0}에서 작업이 완료되었습니다.'
+    logNone = '없음'
+    btnExtras = '추가 ISO (WinPE / Windows) ({0})'
+    btnExtrasWtg = '추가 ISO: 부팅 디스크 전용'
+    ttExtras = '드라이브에 다른 WinPE 또는 Windows 설치 ISO를 추가합니다. 각 ISO는 BIOS 및 UEFI 부팅 메뉴에 별도 항목으로 표시됩니다.'
+    xpTitle = '추가 ISO (WinPE / Windows)'
+    xpHeader = '각 ISO는 부팅 메뉴에서 기본 이미지 옆에 별도 항목으로 표시됩니다'
+    xpEmpty = '추가된 ISO가 없습니다. "ISO 추가..."를 클릭하여 추가하세요.'
+    xpHint = 'WIM 파일은 드라이브에서 원래 경로를 유지합니다 (경로가 이미 사용 중일 때만 sources\wbs_peN.wim으로 이름이 바뀝니다). Windows 부팅 관리자로 부팅되는 ISO만 추가할 수 있습니다. 오래된 WinPE 버전은 보안 부팅이 켜져 있으면 시작되지 않을 수 있습니다. Windows 설치 ISO도 여러 개 추가할 수 있으며, 각각 자체 Windows를 설치합니다.'
+    xpAdd = 'ISO 추가...'
+    logXpNoneFw = '부팅 메뉴 ({0}): 선택된 추가 항목이 없어 {0} 모드에서는 메뉴 없이 기본 이미지가 시작됩니다'
+    xpPickOneFw = '{0} 항목이 선택되지 않았습니다. {0} 모드로 시작한 PC에는 이 항목이 표시되지 않고 기본 이미지가 바로 시작됩니다.'
+    errXpNone = '{0}: 항목을 하나 이상 선택하세요.'
+    errXpWinSetup = '{0}: 이 Windows 설치 ISO의 boot.wim을 준비할 수 없어 설치 프로그램에 사용할 설치 이미지를 지정할 수 없습니다(드라이브에 다른 Windows 설치가 있음). 원인은 로그에 표시됩니다.'
+    logXpWinInst = '{0}: 설치 이미지 -> {1}'
+    logBootWimSetup = 'boot.wim (인덱스 {0}): 설치 프로그램이 자체 설치 이미지({1})로 시작됩니다.'
+    logXpWin = '{0}: Windows 설치 ISO입니다. 설치 옵션(Windows 11 요구 사항 우회, 무인 설치)이 적용됩니다.'
+    xpPickTools = 'BIOS 도구'
+    xpPickEntries = 'WinPE 항목'
+    xpPickSub = '부팅 메뉴에 추가할 항목을 선택하세요. 꺼진 항목의 WIM 파일은 복사되지 않습니다.'
+    xpPickTitle = '{0}: 부팅 메뉴 항목'
+    xpPick = '항목 {0}/{1}'
+    btnIso = 'USB → ISO'
+    isoTitle = 'USB 드라이브에서 ISO 만들기'
+    isoSub = 'WinBoot Studio로 준비한 드라이브 전용입니다. ISO는 BIOS와 UEFI에서 부팅됩니다.'
+    isoDevice = 'USB 드라이브'
+    isoOut = 'ISO 저장 위치'
+    btnIsoCreate = 'ISO 만들기'
+    isoInfo = 'WinBoot Studio {0}(으)로 준비됨: {1}'
+    isoModeSetup = 'Windows 설치'
+    isoModeWinpe = 'WinPE'
+    isoOverwrite = '{0}이(가) 이미 있습니다. 바꾸시겠습니까?'
+    errIsoNotWbs = '이 드라이브는 WinBoot Studio로 준비되지 않았습니다(또는 준비가 끝나지 않았습니다). ISO는 WinBoot Studio 2.0 이상으로 준비한 드라이브에서만 만들 수 있습니다.'
+    errIsoWtg = 'Windows To Go 드라이브입니다. 이 드라이브로는 ISO를 만들 수 없습니다.'
+    errIsoChanged = 'WinBoot Studio로 준비한 뒤 이 드라이브의 파티션이 변경되었습니다. 이 드라이브로는 ISO를 만들 수 없습니다.'
+    errIsoNoOut = 'ISO 파일을 저장할 올바른 위치를 선택하세요.'
+    errIsoSameDisk = 'ISO를 원본 드라이브에 저장할 수 없습니다.'
+    errIsoSpace = '{0}의 여유 공간이 부족합니다: {1:N1} GB 필요, {2:N1} GB 사용 가능.'
+    errIsoNoBoot = '드라이브에서 CD 부팅 이미지를 찾을 수 없습니다(WinBoot\bios.img, WinBoot\uefi.img, boot\etfsboot.com, efi\microsoft\boot\efisys.bin). ISO가 부팅되지 않습니다.'
+    stIsoRead = '드라이브를 읽는 중...'
+    stIsoBuild = 'ISO 파일 시스템을 준비하는 중...'
+    stIsoWrite = '{0} 쓰는 중...'
+    dtIsoWrite = '{0} / {1}  -  남은 시간 {2}'
+    stIsoDone = '완료되었습니다. ISO 파일이 준비되었습니다.'
+    logIsoStart = 'ISO: {0}  ->  {1}'
+    logIsoOpen = '파티션 {0}을(를) 읽기 위해 {1}(으)로 열었습니다'
+    logIsoFiles = '파일 {0}개, {1:N2} GB (주 파티션의 파일 {2}개가 부팅 파티션에도 있어 부팅 파티션의 파일을 사용함)'
+    logIsoBoot = '{0} 부팅 이미지: {1}'
+    logIsoNoPrompt = '{0}: ISO가 "Press any key to boot from CD or DVD" 메시지 없이 부팅됩니다 ({1})'
+    logIsoNoFw = '{0} 부팅 이미지가 없습니다: ISO가 {0} 모드에서 부팅되지 않습니다.'
+    logIsoDone = 'ISO 작성 완료: {0} ({1})'
+    logWbsIdFail = 'WinBoot Studio 드라이브 표시를 쓸 수 없습니다(이 드라이브로는 USB -> ISO를 사용할 수 없음): {0}'
+    errXpNoBcd = '{0}
+
+이 ISO는 Windows 부팅 관리자로 WIM 파일을 시작하지 않으므로(적합한 BCD 항목 없음) 부팅 메뉴에 추가할 수 없습니다.'
+    errXpDup = '{0}은(는) 이미 목록에 있거나 기본 이미지입니다.'
+    errXpMax = '추가 ISO는 최대 {0}개까지 추가할 수 있습니다.'
+    errXpName = '모든 ISO에 메뉴 이름이 필요합니다.'
+    errXpGone = '추가 ISO를 찾을 수 없습니다:
+{0}'
+    errXpBcd = '부팅 메뉴 항목 "{0}"을(를) 추가할 수 없습니다.'
+    stXpPrepare = '추가 ISO 준비 중...'
+    stXpMenu = '추가 ISO를 부팅 메뉴에 추가하는 중...'
+    logXp = '부팅 메뉴 ({2}): "{0}" -> {1}'
+    logXpSkip = '"{0}"이(가) {1} 부팅 메뉴에 추가되지 않음: {2}'
+    logXpNoMenu = '기본 이미지에 해당 부팅 메뉴가 없습니다'
+    logXpArch = '아키텍처 {0}, {1} 필요'
+    logXpKept = '{0}: 드라이브에 이미 있는 파일 {1}개를 유지했습니다'
+    logXpAdd = '추가 ISO: {0} | 아키텍처: {1} | 부팅: {2} | 항목: {3}'
+    logXpPlan = '추가 ISO: "{0}" | {1} | {2} | {3} | {4}'
+    logXpMade = '추가 ISO: ISO에 사용 가능한 {0} 부팅 메뉴가 없어 {1} 항목에서 만들었습니다 ({2})'
+    xpDefault = '기본 항목 (대기 시간이 지나면 부팅)'
+    xpTimeout = '부팅 메뉴 대기 시간 (초)'
+    xpTimeoutZero = '0초: 메뉴가 표시되지 않고 기본 항목이 바로 부팅됩니다.'
+    xpDefMain = '기본 이미지'
+    errXpTimeout = '부팅 메뉴 대기 시간은 0에서 999초 사이의 숫자여야 합니다.'
+    logXpBoot = '부팅 메뉴 ({0}): 기본 "{1}", 대기 {2}초'
+    xpMainName = '기본 이미지의 메뉴 이름'
+    logXpMainName = '부팅 메뉴 ({0}): 기본 이미지가 "{1}"(으)로 표시됩니다'
+    logXpMainKept = '부팅 메뉴 ({0}): 기본 이미지에 자체 항목이 {1}개 있어 이름을 변경하지 않았습니다'
+    logXpToolsFound = '추가 ISO: BIOS 도구 {0}개를 찾았습니다'
+    logXpToolsName = '{0}: 도구 {1}개'
+    logXpToolsMain = '{0}: BIOS 도구는 기본 메뉴에 추가됩니다 (기본 이미지의 부팅 관리자 {1}이(가) 도구 메뉴를 표시하지 않을 수 있음)'
+    logXpTool = '부팅 메뉴 (BIOS): 도구 "{0}" -> \{1}'
+    helpText = '사용 방법
+
+1. USB 드라이브를 연결합니다. "대상 장치"에 자동으로 나타납니다.
+   일치하는 스위치가 켜져 있으면 USB HDD/SSD 드라이브와 VHD/VHDX 디스크가 표시됩니다.
+
+2. "찾아보기..."를 클릭하고 다음을 선택합니다:
+   - Windows 설정 ISO,
+   - WinPE/부팅 가능한 ISO (Hiren''s, Strelec, 복구 도구, ...),
+   - 또는 추출된 설정의 "sources" 폴더에서 install.wim / install.esd.
+
+3. 모드:
+   - 부팅 가능한 디스크: Windows 설치 디스크 또는 드라이브에 기록된 WinPE ISO입니다.
+   - Windows To Go: 드라이브에서 직접 실행되는 포터블 Windows입니다.
+
+4. 파티션 레이아웃:
+   - 자동: 이미지에 가장 적합한 레이아웃이 선택됩니다 (권장).
+   세 가지 레이아웃 모두 보안 부팅과 함께 작동합니다.
+   - FAT32 + NTFS: BIOS 및 UEFI에서 부팅됩니다.
+     Windows: FAT32의 부팅 파일, NTFS의 설정 파일 (install.wim > 4GB이면 좋음),
+     WinPE: ISO는 FAT32로 전환되고 드라이브의 나머지 부분은 NTFS 데이터 파티션이 됩니다.
+   - UEFI:NTFS: 작은 숨겨진 UEFI:NTFS 파티션과 NTFS의 전체 ISO.입니다
+     이미지에 4GB 이상의 파일이 있는 경우 필요합니다.
+
+5. 파티션 구성표: MBR은 BIOS 및 UEFI에서 부팅되고 GPT는 UEFI에서만 부팅됩니다.
+
+6. 시작을 클릭하세요. Windows 이미지의 경우, Windows 11 요구 사항을 제거하거나,
+   로컬 계정을 생성하고, 개인정보 관련 질문 단계를 건너뛰거나, BitLocker를 비활성화하거나,
+   또는 사용자 지정 ''AutoUnattend.xml'' 파일을 사용할 수 있습니다.
+
+7. 추가 ISO (선택 사항, 부팅 디스크 모드): "추가 ISO (WinPE / Windows)"를 사용하면
+   같은 드라이브에 다른 WinPE 및 Windows 설치 ISO를 넣을 수 있습니다 (멀티부트 USB).
+   - 각 ISO는 BIOS 및 UEFI 부팅 메뉴에 별도 항목으로 표시되며, WIM 파일 경로가 이미
+     사용 중이면 이름이 자동으로 변경됩니다.
+   - "항목"에서 ISO의 어떤 WinPE와 BIOS 도구(MemTest86+, Grub4Dos 등)를 메뉴에 넣을지
+     선택합니다. 선택하지 않은 WIM 파일은 복사되지 않습니다.
+   - 기본 이미지의 메뉴 이름, 기본 항목 및 메뉴 대기 시간을 설정할 수 있습니다.
+   - 각 Windows 설치 ISO는 자체 Windows를 설치하며, 6단계의 설치 옵션도 적용됩니다.
+   - 추가 ISO는 드라이브의 기본 부팅 메뉴에 추가됩니다. ISO 자체 메뉴(예: Grub4Dos에서
+     여는 Strelec 메뉴)는 변경되지 않으며 해당 ISO의 항목만 표시합니다.
+
+8. 경고를 확인하세요. 선택한 드라이브의 모든 데이터가 삭제됩니다.
+   바이러스 백신이 차단한 파일(일부 WinPE 도구)은 건너뛰고 로그에 표시됩니다.
+   드라이브는 그대로 만들어지며, 해당 도구만 빠집니다.
+
+9. USB -> ISO (선택 사항): WinBoot Studio로 준비한 드라이브에서 추가 ISO를 포함한
+   부팅 가능한 ISO 파일(BIOS 및 UEFI)을 만듭니다. Windows To Go 드라이브나 나중에
+   파티션이 변경된 드라이브에서는 만들 수 없습니다.'
 }
 $Lang['tr'] = @{
     langName = 'Türkçe'
@@ -282,6 +968,9 @@ $Lang['tr'] = @{
     stCancelled = 'İşlem iptal edildi.'
     stFailed = 'İşlem başarısız oldu.'
     logCopy = 'Kopyalanıyor: {0}'
+    logCopyBlocked = 'Virüsten koruma engellediği için atlandı: {0}'
+    logCopyBlockedSum = 'Virüsten korumanın engellediği {0} dosya atlandı. Sürücü hazırlandı, yalnızca bu dosyalardaki araçlar eksik.'
+    stDoneBlocked = 'Tamamlandı, ancak virüsten korumanın engellediği {0} dosya atlandı (Günlük''e bakın).'
     logWritten = '{0} yazıldı.'
     errTitle = 'Hata'
     warnTitle = 'Uyarı'
@@ -352,6 +1041,88 @@ Betiğe sağ tıklayın ve ''Yönetici olarak çalıştır''ı seçin.'
     logUx = 'Kurulum seçenekleri: {0}'
     logDone = 'İşlem {0} sürede tamamlandı.'
     logNone = 'yok'
+    btnExtras = 'Ek ISO''lar (WinPE / Windows) ({0})'
+    btnExtrasWtg = 'Ek ISO''lar: yalnızca önyüklenebilir disk'
+    ttExtras = 'Sürücüye başka WinPE veya Windows Kurulum ISO''ları ekleyin. Her biri BIOS ve UEFI önyükleme menüsünde ayrı bir girdi olarak görünür.'
+    xpTitle = 'Ek ISO''lar (WinPE / Windows)'
+    xpHeader = 'Her ISO önyükleme menüsüne ayrı bir girdi olarak eklenir'
+    xpEmpty = 'Henüz ek ISO yok. Eklemek için "ISO ekle..." düğmesine tıklayın.'
+    xpHint = 'WIM dosyaları ISO''daki yollarıyla kopyalanır; aynı yolda başka bir dosya varsa sources\wbs_peN.wim adını alır. Yalnızca Windows Önyükleme Yöneticisi ile açılan ISO''lar eklenebilir. Eski WinPE sürümleri Güvenli Önyükleme açıkken açılmayabilir. Birden fazla Windows Kurulum ISO''su da eklenebilir.'
+    xpAdd = 'ISO ekle...'
+    logXpNoneFw = 'Önyükleme menüsü ({0}): ek girdi seçilmedi, {0} modunda ana imaj menü gösterilmeden açılır'
+    xpPickOneFw = '{0} girdisi seçilmedi. {0} modunda menü görünmez, doğrudan ana imaj açılır.'
+    errXpNone = '{0}: en az bir girdi seçilmelidir.'
+    errXpWinSetup = '{0}: Bu Windows Kurulum ISO''sunun boot.wim dosyası hazırlanamadı. Sürücüde başka bir Windows Kurulumu olduğu için bu ISO eklenemiyor. Ayrıntılar Günlük''te.'
+    logXpWinInst = '{0}: kurulum imajı -> {1}'
+    logBootWimSetup = 'boot.wim (index {0}): Kurulum {1} imajını kullanacak.'
+    logXpWin = '{0}: Windows Kurulum ISO''su. Kurulum seçenekleri (Windows 11 gereksinim atlatma, katılımsız kurulum) bu ISO''ya da uygulanır.'
+    xpPickTools = 'BIOS araçları'
+    xpPickEntries = 'WinPE girdileri'
+    xpPickSub = 'Önyükleme menüsüne nelerin ekleneceğini seçin. Kapalı girdilerin WIM dosyaları kopyalanmaz.'
+    xpPickTitle = '{0}: önyükleme menüsü girdileri'
+    xpPick = 'Girdiler {0}/{1}'
+    btnIso = 'USB → ISO'
+    isoTitle = 'USB sürücüden ISO oluştur'
+    isoSub = 'WinBoot Studio ile hazırlanmış sürücülerde çalışır. Oluşan ISO, BIOS ve UEFI''de açılır.'
+    isoDevice = 'USB sürücü'
+    isoOut = 'ISO kayıt yeri'
+    btnIsoCreate = 'ISO oluştur'
+    isoInfo = 'WinBoot Studio {0} ile hazırlandı: {1}'
+    isoModeSetup = 'Windows Kurulum'
+    isoModeWinpe = 'WinPE'
+    isoOverwrite = '{0} zaten var. Üzerine yazılsın mı?'
+    errIsoNotWbs = 'Bu sürücü WinBoot Studio ile hazırlanmamış (ya da hazırlama yarıda kalmış). ISO yalnızca WinBoot Studio 2.0 veya sonrasıyla hazırlanmış bir sürücüden oluşturulabilir.'
+    errIsoWtg = 'Windows To Go sürücülerinden ISO oluşturulamaz.'
+    errIsoChanged = 'Bu sürücünün bölümleri WinBoot Studio ile hazırlandıktan sonra değiştirilmiş, ISO oluşturulamaz.'
+    errIsoNoOut = 'ISO dosyası için geçerli bir kayıt yeri seçin.'
+    errIsoSameDisk = 'ISO, oluşturulduğu sürücüye kaydedilemez.'
+    errIsoSpace = '{0} içinde yeterli boş alan yok: {1:N1} GB gerekli, {2:N1} GB boş.'
+    errIsoNoBoot = 'Sürücüde CD önyükleme imajı bulunamadı (WinBoot\bios.img, WinBoot\uefi.img, boot\etfsboot.com, efi\microsoft\boot\efisys.bin). Önyüklenebilir ISO oluşturulamaz.'
+    stIsoRead = 'Sürücü okunuyor...'
+    stIsoBuild = 'ISO dosya sistemi hazırlanıyor...'
+    stIsoWrite = '{0} yazılıyor...'
+    dtIsoWrite = '{0} / {1}  -  kalan süre {2}'
+    stIsoDone = 'Tamamlandı. ISO dosyası hazır.'
+    logIsoStart = 'ISO: {0}  ->  {1}'
+    logIsoOpen = '{0}. bölüm okumak için {1} olarak açıldı'
+    logIsoFiles = '{0} dosya, {1:N2} GB (ana bölümdeki {2} dosya önyükleme bölümünde de vardı; önyükleme bölümündekiler kullanıldı)'
+    logIsoBoot = '{0} önyükleme imajı: {1}'
+    logIsoNoPrompt = '{0}: ISO, "Press any key to boot from CD or DVD" uyarısı olmadan açılır ({1})'
+    logIsoNoFw = '{0} önyükleme imajı yok: ISO {0} modunda açılmaz.'
+    logIsoDone = 'ISO yazıldı: {0} ({1})'
+    logWbsIdFail = 'WinBoot Studio sürücü işareti yazılamadı (bu sürücüden USB -> ISO yapılamaz): {0}'
+    errXpNoBcd = '{0}
+
+Bu ISO bir WIM dosyasını Windows Önyükleme Yöneticisi ile başlatmıyor (uygun BCD girdisi yok), bu yüzden önyükleme menüsüne eklenemez.'
+    errXpDup = '{0} zaten listede ya da ana imaj olarak seçili.'
+    errXpMax = 'En fazla {0} ek ISO eklenebilir.'
+    errXpName = 'Her ISO için bir menü adı girilmelidir.'
+    errXpGone = 'Ek ISO bulunamadı:
+{0}'
+    errXpBcd = '"{0}" önyükleme menüsü girdisi eklenemedi.'
+    stXpPrepare = 'Ek ISO''lar hazırlanıyor...'
+    stXpMenu = 'Ek ISO''lar önyükleme menüsüne ekleniyor...'
+    logXp = 'Önyükleme menüsü ({2}): "{0}" -> {1}'
+    logXpSkip = '"{0}" {1} önyükleme menüsüne eklenmedi: {2}'
+    logXpNoMenu = 'ana imajda bu önyükleme menüsü yok'
+    logXpArch = 'mimari {0}, gereken {1}'
+    logXpKept = '{0}: sürücüde zaten bulunan {1} dosya korundu'
+    logXpAdd = 'Ek ISO: {0} | Mimari: {1} | Önyükleme: {2} | Girdi: {3}'
+    logXpPlan = 'Ek ISO: "{0}" | {1} | {2} | {3} | {4}'
+    logXpMade = 'Ek ISO: ISO''da kullanılabilir {0} önyükleme menüsü yok, girdi {1} girdisinden oluşturuldu ({2})'
+    xpDefault = 'Varsayılan girdi (süre dolunca açılır)'
+    xpTimeout = 'Menü bekleme süresi (saniye)'
+    xpTimeoutZero = '0 saniye: menü gösterilmez, varsayılan girdi doğrudan açılır.'
+    xpDefMain = 'Ana imaj'
+    errXpTimeout = 'Menü bekleme süresi 0 ile 999 saniye arasında bir sayı olmalıdır.'
+    logXpBoot = 'Önyükleme menüsü ({0}): varsayılan "{1}", bekleme {2} sn'
+    xpMainName = 'Ana imajın menü adı'
+    logXpMainName = 'Önyükleme menüsü ({0}): ana imaj "{1}" adıyla görünür'
+    logXpMainKept = 'Önyükleme menüsü ({0}): ana imajın kendi {1} girdisi var, adları değiştirilmedi'
+    logXpToolsFound = 'Ek ISO: {0} BIOS aracı bulundu'
+    logXpToolsName = '{0}: {1} araç'
+    logXpToolsMain = '{0}: BIOS araçları ana menüye eklenir (ana imajın önyükleme yöneticisi, {1}, araçlar menüsünü göstermeyebilir)'
+    logXpTool = 'Önyükleme menüsü (BIOS): araç "{0}" -> \{1}'
     helpText = 'NASIL KULLANILIR
 
 1. USB sürücünüzü takın. "Hedef aygıt" listesinde otomatik olarak görünür.
@@ -363,14 +1134,14 @@ Betiğe sağ tıklayın ve ''Yönetici olarak çalıştır''ı seçin.'
    - ya da çıkarılmış kurulum klasöründeki "sources" içinden install.wim / install.esd.
 
 3. Mod:
-   - Önyüklenebilir disk: Windows kurulum diski ya da WinPE ISO''sunun yazılması.
+   - Önyüklenebilir disk: Windows kurulum USB''si ya da WinPE USB''si hazırlar.
    - Windows To Go: sürücüden doğrudan çalışan taşınabilir Windows.
 
 4. Bölüm yapısı:
    - Otomatik: imaja en uygun yapı seçilir (önerilen).
    Üç yapı da Güvenli Önyükleme ile çalışır.
    - FAT32 + NTFS: BIOS ve UEFI''de açılır.
-     Windows: önyükleme dosyaları FAT32''ye, kurulum dosyaları NTFS''e (4 GB üstü install.wim sorun değil).
+     Windows: önyükleme dosyaları FAT32''ye, kurulum dosyaları NTFS''e (4 GB üstü install.wim desteklenir).
      WinPE: ISO FAT32''ye yazılır, sürücünün kalanı NTFS veri bölümü olur.
    - UEFI:NTFS: küçük gizli bir UEFI:NTFS bölümü + tüm ISO NTFS bölüme.
      İmajda 4 GB veya daha büyük dosya varsa gerekir.
@@ -381,7 +1152,25 @@ Betiğe sağ tıklayın ve ''Yönetici olarak çalıştır''ı seçin.'
    yerel hesap oluşturabilir, gizlilik sorularını atlayabilir, BitLocker''ı kapatabilir
    veya kendi AutoUnattend.xml dosyanızı kullanabilirsiniz.
 
-7. Uyarıyı onaylayın. SEÇİLEN SÜRÜCÜDEKİ TÜM VERİLER SİLİNECEKTİR.'
+7. Ek ISO''lar (isteğe bağlı, Önyüklenebilir disk modu): "Ek ISO''lar (WinPE / Windows)"
+   ile aynı sürücüye başka WinPE ve Windows Kurulum ISO''ları da eklenebilir (çoklu önyükleme).
+   - Her biri BIOS ve UEFI önyükleme menüsünde ayrı bir girdi olarak görünür. Aynı yolda
+     başka bir WIM dosyası varsa yeni dosya otomatik olarak yeniden adlandırılır.
+   - "Girdiler" ile bir ISO''daki hangi WinPE''lerin ve BIOS araçlarının (MemTest86+,
+     Grub4Dos vb.) menüye ekleneceği seçilir. Seçilmeyenlerin WIM dosyaları kopyalanmaz.
+   - Ana imajın menü adı, varsayılan girdi ve menü bekleme süresi ayarlanabilir.
+   - Her Windows Kurulum ISO''su kendi Windows''unu kurar; 6. adımdaki kurulum seçenekleri
+     ona da uygulanır.
+   - Ek ISO''lar sürücünün ana önyükleme menüsüne eklenir. Bir ISO''nun kendi menüleri (ör.
+     Strelec''te Grub4Dos''tan açılan menü) değiştirilmez, yalnızca kendi girişlerini gösterir.
+
+8. Uyarıyı onaylayın. SEÇİLEN SÜRÜCÜDEKİ TÜM VERİLER SİLİNECEKTİR.
+   Virüsten korumanın engellediği dosyalar (bazı WinPE araçları) atlanır ve Günlük''e
+   yazılır. Sürücü yine hazırlanır, yalnızca o araçlar eksik olur.
+
+9. USB -> ISO (isteğe bağlı): WinBoot Studio ile hazırlanmış bir sürücünün, ek ISO''lar
+   dahil, önyüklenebilir ISO kopyasını (BIOS ve UEFI) oluşturur. Windows To Go
+   sürücülerinden ve bölümleri sonradan değiştirilmiş sürücülerden ISO oluşturulamaz.'
 }
 $RegPath    = 'HKCU:\Software\abdullah-erturk\WinBootStudio'
 $RegPathOld = 'HKCU:\Software\abdullah-erturk\Win10SetupDisk'     # settings of the old "Win10+ Setup Disk" are still read
@@ -413,6 +1202,10 @@ $App = @{
     ImagePath  = $null
     IsIso      = $false
     Scan       = $null
+    Extras     = @()          # extra WinPE ISOs for the boot menu (Get-XpInfo results)
+    XpDefault  = $null        # path of the extra ISO that boots by default ($null: the main image)
+    XpTimeout  = 30           # boot menu wait in seconds (0: no menu)
+    XpMainName = $null        # boot menu name of the main image ($null: Get-XpMainDefault)
     Devices    = @()
     Worker     = $null
     OnDone     = $null
@@ -485,6 +1278,94 @@ namespace W10SD
         public static Color Ok = Color.FromArgb(74, 222, 128);
         public static Color MenuBack = Color.FromArgb(30, 33, 46);
         public static Color Disabled = Color.FromArgb(100, 106, 124);
+        // colours the controls paint themselves
+        public static Color SubText, BtnFill, BtnHot, BtnDown, BtnOff, FieldOff, FieldHot, SegOff, SegOffText, ToggleOff,
+            CardFill, CardSheenTop, CardSheenBottom, BackTop, BackBottom, GlowA, GlowB, MenuLine, MenuSel, PrimaryEnd;
+        public static bool Light;
+
+        static Theme() { SetPalette(false); }
+
+        // dark (default) or light colours; controls made afterwards use them, Switch recolours the ones already made
+        public static void SetPalette(bool light)
+        {
+            Light = light;
+            if (!light)
+            {
+                Bg = Color.FromArgb(16, 18, 26); CardLine = Color.FromArgb(58, 255, 255, 255);
+                Field = Color.FromArgb(18, 20, 29); FieldLine = Color.FromArgb(64, 70, 92);
+                Text = Color.FromArgb(236, 239, 247); Dim = Color.FromArgb(146, 154, 174);
+                Accent = Color.FromArgb(99, 102, 241); AccentHi = Color.FromArgb(129, 140, 248); Accent2 = Color.FromArgb(56, 189, 248);
+                Danger = Color.FromArgb(248, 113, 113); Warn = Color.FromArgb(251, 191, 36); Ok = Color.FromArgb(74, 222, 128);
+                MenuBack = Color.FromArgb(30, 33, 46); Disabled = Color.FromArgb(100, 106, 124);
+                SubText = Color.FromArgb(200, 206, 222);
+                BtnFill = Color.FromArgb(34, 38, 53); BtnHot = Color.FromArgb(44, 49, 67); BtnDown = Color.FromArgb(52, 57, 76); BtnOff = Color.FromArgb(40, 44, 58);
+                FieldOff = Color.FromArgb(28, 31, 42); FieldHot = Color.FromArgb(24, 27, 38);
+                SegOff = Color.FromArgb(52, 56, 74); SegOffText = Color.FromArgb(170, 176, 194); ToggleOff = Color.FromArgb(70, 74, 96);
+                CardFill = Color.FromArgb(150, 14, 16, 26); CardSheenTop = Color.FromArgb(40, 255, 255, 255); CardSheenBottom = Color.FromArgb(6, 255, 255, 255);
+                BackTop = Color.FromArgb(26, 28, 58); BackBottom = Color.FromArgb(11, 13, 22);
+                GlowA = Color.FromArgb(80, 99, 102, 241); GlowB = Color.FromArgb(60, 56, 189, 248);
+                MenuLine = Color.FromArgb(70, 76, 98); MenuSel = Color.FromArgb(62, 68, 104); PrimaryEnd = Color.FromArgb(79, 140, 245);
+            }
+            else
+            {
+                Bg = Color.FromArgb(241, 243, 248); CardLine = Color.FromArgb(214, 219, 232);
+                Field = Color.FromArgb(255, 255, 255); FieldLine = Color.FromArgb(200, 206, 222);
+                Text = Color.FromArgb(24, 27, 38); Dim = Color.FromArgb(98, 106, 126);
+                Accent = Color.FromArgb(99, 102, 241); AccentHi = Color.FromArgb(79, 70, 229); Accent2 = Color.FromArgb(2, 132, 199);
+                Danger = Color.FromArgb(220, 38, 38); Warn = Color.FromArgb(180, 83, 9); Ok = Color.FromArgb(21, 128, 61);
+                MenuBack = Color.FromArgb(255, 255, 255); Disabled = Color.FromArgb(160, 166, 182);
+                SubText = Color.FromArgb(78, 86, 108);
+                BtnFill = Color.FromArgb(255, 255, 255); BtnHot = Color.FromArgb(238, 240, 251); BtnDown = Color.FromArgb(224, 228, 246); BtnOff = Color.FromArgb(232, 234, 240);
+                FieldOff = Color.FromArgb(238, 240, 245); FieldHot = Color.FromArgb(246, 247, 253);
+                SegOff = Color.FromArgb(214, 218, 230); SegOffText = Color.FromArgb(108, 114, 134); ToggleOff = Color.FromArgb(188, 193, 210);
+                CardFill = Color.FromArgb(190, 255, 255, 255); CardSheenTop = Color.FromArgb(70, 255, 255, 255); CardSheenBottom = Color.FromArgb(0, 255, 255, 255);
+                BackTop = Color.FromArgb(232, 234, 252); BackBottom = Color.FromArgb(246, 247, 251);
+                GlowA = Color.FromArgb(55, 99, 102, 241); GlowB = Color.FromArgb(45, 56, 189, 248);
+                MenuLine = Color.FromArgb(210, 214, 226); MenuSel = Color.FromArgb(228, 231, 251); PrimaryEnd = Color.FromArgb(79, 140, 245);
+            }
+        }
+
+        private static Color[] Named()
+        {
+            return new Color[] { Bg, CardLine, Field, FieldLine, Text, Dim, Accent, AccentHi, Accent2, Danger, Warn, Ok, MenuBack, Disabled, FieldOff };
+        }
+
+        // changes the palette and recolours the given forms / menus (colours set from the palette are swapped for their new value)
+        // (Control[], not object[]: PowerShell would hand over its PSObject wrappers in an object[])
+        public static void Switch(bool light, Control[] roots)
+        {
+            Color[] before = Named();
+            SetPalette(light);
+            Color[] after = Named();
+            Dictionary<int, Color> map = new Dictionary<int, Color>();
+            for (int i = 0; i < before.Length; i++) if (!map.ContainsKey(before[i].ToArgb())) map[before[i].ToArgb()] = after[i];
+            foreach (Control c in roots)
+            {
+                if (c == null) continue;
+                Recolor(c, map); c.Invalidate(true);
+                ToolStrip ts = c as ToolStrip;
+                if (ts != null) foreach (ToolStripItem it in ts.Items) it.ForeColor = Swap(it.ForeColor, map);
+                Form f = c as Form;
+                if (f != null && f.IsHandleCreated) Glass.Refresh(f);
+            }
+        }
+
+        private static Color Swap(Color c, Dictionary<int, Color> map)
+        {
+            if (c.A == 0) return c;
+            Color n;
+            return map.TryGetValue(c.ToArgb(), out n) ? n : c;
+        }
+
+        private static void Recolor(Control c, Dictionary<int, Color> map)
+        {
+            c.BackColor = Swap(c.BackColor, map);
+            c.ForeColor = Swap(c.ForeColor, map);
+            LinkLabel ll = c as LinkLabel;
+            if (ll != null) { ll.LinkColor = Swap(ll.LinkColor, map); ll.ActiveLinkColor = Swap(ll.ActiveLinkColor, map); ll.VisitedLinkColor = Swap(ll.VisitedLinkColor, map); }
+            if (c is RichTextBox) Glass.Scroll(c);
+            foreach (Control k in c.Controls) Recolor(k, map);
+        }
 
         public const float K = 0.92f;
         public static float F = 1f;
@@ -558,10 +1439,10 @@ namespace W10SD
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(r.X, r.Y, Math.Max(2, r.Width), Math.Max(2, r.Height)),
-                Color.FromArgb(26, 28, 58), Color.FromArgb(11, 13, 22), 65f))
+                Theme.BackTop, Theme.BackBottom, 65f))
                 g.FillRectangle(b, r);
-            Glow(g, new Point(r.Right - Theme.Px(40), r.Y + Theme.Px(30)), Theme.Px(330), Color.FromArgb(80, 99, 102, 241));
-            Glow(g, new Point(r.X + Theme.Px(30), r.Bottom - Theme.Px(20)), Theme.Px(300), Color.FromArgb(60, 56, 189, 248));
+            Glow(g, new Point(r.Right - Theme.Px(40), r.Y + Theme.Px(30)), Theme.Px(330), Theme.GlowA);
+            Glow(g, new Point(r.X + Theme.Px(30), r.Bottom - Theme.Px(20)), Theme.Px(300), Theme.GlowB);
         }
 
         private static void Glow(Graphics g, Point c, int radius, Color col)
@@ -585,12 +1466,16 @@ namespace W10SD
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string app, string id);
 
-        // dark scroll bars for text boxes
+        // scroll bars of text boxes in the colours of the theme
         public static void DarkScroll(Control c)
         {
-            EventHandler apply = delegate { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } };
-            c.HandleCreated += apply;
-            if (c.IsHandleCreated) apply(c, EventArgs.Empty);
+            c.HandleCreated += delegate { Scroll(c); };
+            if (c.IsHandleCreated) Scroll(c);
+        }
+        public static void Scroll(Control c)
+        {
+            if (!c.IsHandleCreated) return;
+            try { SetWindowTheme(c.Handle, Theme.Light ? "Explorer" : "DarkMode_Explorer", null); } catch { }
         }
 
         public static void Apply(IntPtr h)
@@ -599,9 +1484,25 @@ namespace W10SD
             {
                 Version v = Environment.OSVersion.Version;
                 if (v.Major < 10) return;
-                int one = 1;
-                if (DwmSetWindowAttribute(h, 20, ref one, 4) != 0) DwmSetWindowAttribute(h, 19, ref one, 4);
+                int dark = Theme.Light ? 0 : 1;
+                if (DwmSetWindowAttribute(h, 20, ref dark, 4) != 0) DwmSetWindowAttribute(h, 19, ref dark, 4);
                 if (v.Build >= 22621) { int t = 3; DwmSetWindowAttribute(h, 38, ref t, 4); }
+            }
+            catch { }
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
+        // after a theme change: new title bar colour, painted now (the title bar is only redrawn on activation)
+        public static void Refresh(Form f)
+        {
+            Apply(f.Handle);
+            try
+            {
+                bool active = GetForegroundWindow() == f.Handle;
+                SendMessage(f.Handle, 0x0086, new IntPtr(active ? 0 : 1), IntPtr.Zero);   // WM_NCACTIVATE
+                SendMessage(f.Handle, 0x0086, new IntPtr(active ? 1 : 0), IntPtr.Zero);
             }
             catch { }
         }
@@ -666,15 +1567,15 @@ namespace W10SD
         public override Color ImageMarginGradientBegin { get { return Theme.MenuBack; } }
         public override Color ImageMarginGradientMiddle { get { return Theme.MenuBack; } }
         public override Color ImageMarginGradientEnd { get { return Theme.MenuBack; } }
-        public override Color MenuBorder { get { return Color.FromArgb(70, 76, 98); } }
+        public override Color MenuBorder { get { return Theme.MenuLine; } }
         public override Color MenuItemBorder { get { return Theme.AccentHi; } }
-        public override Color MenuItemSelected { get { return Color.FromArgb(62, 68, 104); } }
-        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(62, 68, 104); } }
-        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(62, 68, 104); } }
+        public override Color MenuItemSelected { get { return Theme.MenuSel; } }
+        public override Color MenuItemSelectedGradientBegin { get { return Theme.MenuSel; } }
+        public override Color MenuItemSelectedGradientEnd { get { return Theme.MenuSel; } }
         public override Color CheckBackground { get { return Theme.Accent; } }
         public override Color CheckSelectedBackground { get { return Theme.Accent; } }
         public override Color CheckPressedBackground { get { return Theme.Accent; } }
-        public override Color SeparatorDark { get { return Color.FromArgb(70, 76, 98); } }
+        public override Color SeparatorDark { get { return Theme.MenuLine; } }
         public override Color SeparatorLight { get { return Theme.MenuBack; } }
 
         public static ContextMenuStrip NewMenu()
@@ -741,7 +1642,7 @@ namespace W10SD
             int right = SubtitleRight > 0 ? Theme.Px(SubtitleRight) : ClientSize.Width - Theme.Px(20);
             int x = Theme.Px(66);
             TextRenderer.DrawText(g, title, Theme.Title, new Rectangle(x, Theme.Px(12), Math.Max(10, right - x), Theme.Px(32)), Theme.Text, Theme.LeftLine);
-            TextRenderer.DrawText(g, subtitle, Theme.Sub, new Rectangle(x + Theme.Px(2), Theme.Px(42), Math.Max(10, right - x), Theme.Px(22)), Color.FromArgb(200, 206, 222), Theme.LeftLine);
+            TextRenderer.DrawText(g, subtitle, Theme.Sub, new Rectangle(x + Theme.Px(2), Theme.Px(42), Math.Max(10, right - x), Theme.Px(22)), Theme.SubText, Theme.LeftLine);
         }
     }
 
@@ -765,9 +1666,9 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(14)))
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 14, 16, 26))) g.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Theme.CardFill)) g.FillPath(b, p);
                 using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(2, Width), Math.Max(2, Height)),
-                    Color.FromArgb(40, 255, 255, 255), Color.FromArgb(6, 255, 255, 255), 90f))
+                    Theme.CardSheenTop, Theme.CardSheenBottom, 90f))
                     g.FillPath(b, p);
                 using (Pen pen = new Pen(Theme.CardLine)) g.DrawPath(pen, p);
             }
@@ -815,11 +1716,11 @@ namespace W10SD
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color fill, line, fore;
-            if (!Enabled) { fill = Color.FromArgb(40, 44, 58); line = fill; fore = Theme.Disabled; }
+            if (!Enabled) { fill = Theme.BtnOff; line = fill; fore = Theme.Disabled; }
             else if (primary) { fill = down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent); line = Theme.AccentHi; fore = Color.White; }
             else
             {
-                fill = down ? Color.FromArgb(52, 57, 76) : (hot ? Color.FromArgb(44, 49, 67) : Color.FromArgb(34, 38, 53));
+                fill = down ? Theme.BtnDown : (hot ? Theme.BtnHot : Theme.BtnFill);
                 line = Theme.CardLine; fore = Theme.Text;
             }
             using (GraphicsPath p = Theme.Round(r, Theme.Px(9)))
@@ -827,7 +1728,7 @@ namespace W10SD
                 if (primary && Enabled)
                 {
                     using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(2, Width), Math.Max(2, Height)),
-                        down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent), Color.FromArgb(79, 140, 245), 0f))
+                        down ? Theme.Accent : (hot ? Theme.AccentHi : Theme.Accent), Theme.PrimaryEnd, 0f))
                         g.FillPath(b, p);
                 }
                 else using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -868,7 +1769,7 @@ namespace W10SD
         protected override void OnEnabledChanged(EventArgs e)
         {
             Box.Enabled = Enabled;
-            Box.BackColor = Enabled ? Theme.Field : Color.FromArgb(28, 31, 42);
+            Box.BackColor = Enabled ? Theme.Field : Theme.FieldOff;
             Invalidate(); base.OnEnabledChanged(e);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -877,7 +1778,7 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(8)))
             {
-                using (SolidBrush b = new SolidBrush(Enabled ? Theme.Field : Color.FromArgb(28, 31, 42))) e.Graphics.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Enabled ? Theme.Field : Theme.FieldOff)) e.Graphics.FillPath(b, p);
                 using (Pen pen = new Pen(focus ? Theme.AccentHi : Theme.FieldLine, focus ? 1.6f : 1f)) e.Graphics.DrawPath(pen, p);
             }
         }
@@ -951,10 +1852,10 @@ namespace W10SD
                             using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(cell.X, cell.Y, Math.Max(2, cell.Width), Math.Max(2, cell.Height)), Theme.Accent, Theme.AccentHi, 0f))
                                 g.FillPath(b, p);
                         }
-                        else using (SolidBrush b = new SolidBrush(Color.FromArgb(52, 56, 74))) g.FillPath(b, p);
+                        else using (SolidBrush b = new SolidBrush(Theme.SegOff)) g.FillPath(b, p);
                     }
                 }
-                Color fore = !Enabled ? (i == sel ? Color.FromArgb(170, 176, 194) : Theme.Disabled) : (i == sel ? Color.White : Theme.Dim);
+                Color fore = !Enabled ? (i == sel ? Theme.SegOffText : Theme.Disabled) : (i == sel ? Color.White : Theme.Dim);
                 TextRenderer.DrawText(g, opts[i], Font, cell, fore, Theme.Center);
             }
         }
@@ -1037,7 +1938,7 @@ namespace W10SD
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Theme.Round(r, Theme.Px(8)))
             {
-                Color fill = !Enabled ? Color.FromArgb(28, 31, 42) : (hot ? Color.FromArgb(24, 27, 38) : Theme.Field);
+                Color fill = !Enabled ? Theme.FieldOff : (hot ? Theme.FieldHot : Theme.Field);
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
                 using (Pen pen = new Pen(focus ? Theme.AccentHi : Theme.FieldLine, focus ? 1.6f : 1f)) g.DrawPath(pen, p);
             }
@@ -1091,7 +1992,7 @@ namespace W10SD
                     using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(track.X, track.Y, Math.Max(2, track.Width), Math.Max(2, track.Height)), Theme.Accent, Theme.AccentHi, 0f))
                         g.FillPath(b, p);
                 }
-                else using (SolidBrush b = new SolidBrush(on ? Color.FromArgb(70, 74, 96) : Theme.Field)) g.FillPath(b, p);
+                else using (SolidBrush b = new SolidBrush(on ? Theme.ToggleOff : Theme.Field)) g.FillPath(b, p);
                 using (Pen pen = new Pen(Focused ? Theme.Accent2 : (on ? Theme.AccentHi : (hot ? Theme.AccentHi : Theme.FieldLine)))) g.DrawPath(pen, p);
             }
             int k = th - Theme.Px(6);
@@ -1270,6 +2171,157 @@ namespace W10SD
             return b;
         }
     }
+
+    // one El Torito boot image of an ISO: Platform 0 = BIOS, 0xEF = UEFI; Media 0 = no emulation, 1-3 floppy, 4 hard disk
+    public class BootImage
+    {
+        public int Platform;
+        public int Media;
+        public byte[] Data;
+    }
+
+    // ISO helpers: reading the boot images of an ISO, and file streams for IMAPI2 (Windows' own ISO writer)
+    public static class Iso
+    {
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+        private static extern void SHCreateStreamOnFileEx(string file, uint mode, uint attributes, bool create, IntPtr template, out System.Runtime.InteropServices.ComTypes.IStream stream);
+
+        // read-only IStream of a file (STGM_READ | STGM_SHARE_DENY_NONE)
+        public static object OpenStream(string path)
+        {
+            System.Runtime.InteropServices.ComTypes.IStream s;
+            SHCreateStreamOnFileEx(path, 0x40, 0, false, IntPtr.Zero, out s);
+            return s;
+        }
+
+        // IMAPI2 BootImageOptionsArray (BIOS + UEFI): PowerShell can not pass the array of COM objects itself
+        public static void SetBootOptions(object image, object[] options)
+        {
+            object[] v = new object[options.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                object o = options[i];
+                // PowerShell may hand over its wrapper (PSObject) instead of the COM object
+                System.Reflection.PropertyInfo bp = o == null ? null : o.GetType().GetProperty("BaseObject");
+                if (bp != null && !Marshal.IsComObject(o)) o = bp.GetValue(o, null);
+                v[i] = o;
+            }
+            image.GetType().InvokeMember("BootImageOptionsArray", System.Reflection.BindingFlags.SetProperty, null, image, new object[] { v });
+        }
+
+        // copies one block of an IStream to a .NET stream; returns the bytes copied (0 at the end)
+        public static int Pump(object stream, Stream output, byte[] buffer)
+        {
+            System.Runtime.InteropServices.ComTypes.IStream s = (System.Runtime.InteropServices.ComTypes.IStream)stream;
+            IntPtr pcb = Marshal.AllocHGlobal(4);
+            try
+            {
+                Marshal.WriteInt32(pcb, 0);
+                s.Read(buffer, buffer.Length, pcb);
+                int n = Marshal.ReadInt32(pcb);
+                if (n > 0) output.Write(buffer, 0, n);
+                return n;
+            }
+            finally { Marshal.FreeHGlobal(pcb); }
+        }
+
+        private static byte[] ReadAt(FileStream f, long offset, int length)
+        {
+            byte[] b = new byte[length];
+            f.Seek(offset, SeekOrigin.Begin);
+            int got = 0;
+            while (got < length) { int n = f.Read(b, got, length - got); if (n <= 0) break; got += n; }
+            if (got < length) throw new EndOfStreamException();
+            return b;
+        }
+
+        // size of a FAT volume from its boot sector (0: not a FAT boot sector)
+        private static long FatSize(byte[] b)
+        {
+            if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return 0;
+            int bps = BitConverter.ToUInt16(b, 11);
+            if (bps != 512 && bps != 1024 && bps != 2048 && bps != 4096) return 0;
+            long ts = BitConverter.ToUInt16(b, 19);
+            if (ts == 0) ts = BitConverter.ToUInt32(b, 32);
+            return ts * bps;
+        }
+
+        // size of a hard disk image from its partition table (0: none)
+        private static long MbrSize(byte[] b)
+        {
+            if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return 0;
+            long end = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                int o = 446 + i * 16;
+                long e = ((long)BitConverter.ToUInt32(b, o + 8) + BitConverter.ToUInt32(b, o + 12)) * 512;
+                if (e > end) end = e;
+            }
+            return end;
+        }
+
+        private static void AddEntry(FileStream f, List<BootImage> list, byte[] c, int o, int platform)
+        {
+            if (c[o] != 0x88) return;                       // not bootable
+            if (platform != 0 && platform != 0xEF) return;  // only x86 BIOS and UEFI
+            foreach (BootImage x in list) if (x.Platform == platform) return;
+            int media = c[o + 1] & 0x0F;
+            long count = BitConverter.ToUInt16(c, o + 6);
+            long lba = BitConverter.ToUInt32(c, o + 8);
+            long size;
+            switch (media)
+            {
+                case 1: size = 1228800; break;
+                case 2: size = 1474560; break;
+                case 3: size = 2949120; break;
+                default: size = count * 512; break;
+            }
+            // the sector count of UEFI and hard disk images is often wrong (1, or 0): the image itself says how big it is
+            if (platform == 0xEF || media == 4)
+            {
+                byte[] bs = ReadAt(f, lba * 2048, 512);
+                long real = media == 4 ? MbrSize(bs) : FatSize(bs);
+                if (real > size) size = real;
+            }
+            if (size <= 0 || size > 64L * 1024 * 1024 || lba * 2048 + size > f.Length) return;
+            list.Add(new BootImage { Platform = platform, Media = media, Data = ReadAt(f, lba * 2048, (int)size) });
+        }
+
+        // the El Torito boot images of an ISO file (empty when it has none)
+        public static BootImage[] ReadBootImages(string iso)
+        {
+            List<BootImage> list = new List<BootImage>();
+            using (FileStream f = new FileStream(iso, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (f.Length < 18 * 2048) return list.ToArray();
+                byte[] vd = ReadAt(f, 17L * 2048, 2048);
+                if (vd[0] != 0 || System.Text.Encoding.ASCII.GetString(vd, 1, 5) != "CD001" ||
+                    !System.Text.Encoding.ASCII.GetString(vd, 7, 23).StartsWith("EL TORITO SPECIFICATION")) return list.ToArray();
+                long cat = BitConverter.ToUInt32(vd, 0x47);
+                if (cat * 2048 + 2048 > f.Length) return list.ToArray();
+                byte[] c = ReadAt(f, cat * 2048, 2048);
+                if (c[0] != 1 || c[0x1E] != 0x55 || c[0x1F] != 0xAA) return list.ToArray();
+                AddEntry(f, list, c, 32, c[1]);
+                int p = 64;
+                while (p + 32 <= c.Length)
+                {
+                    byte h = c[p];
+                    if (h != 0x90 && h != 0x91) break;
+                    int platform = c[p + 1];
+                    int n = BitConverter.ToUInt16(c, p + 2);
+                    p += 32;
+                    for (int i = 0; i < n && p + 32 <= c.Length; p += 32)
+                    {
+                        if (c[p] == 0x44) continue;             // extension entry of the one before
+                        AddEntry(f, list, c, p, platform);
+                        i++;
+                    }
+                    if (h == 0x91) break;
+                }
+            }
+            return list.ToArray();
+        }
+    }
 }
 '@
 
@@ -1280,6 +2332,8 @@ try {
     exit
 }
 [W10SD.Theme]::Init(800, 650)
+# light or dark colours (the sun / moon button of the main window)
+if ([string](Get-Setting 'Theme' 'dark') -eq 'light') { [W10SD.Theme]::SetPalette($true) }
 #endregion
 
 #region ---------------------------------------------------------------- Embedded data
@@ -10086,9 +11140,31 @@ $sync = [hashtable]::Synchronized(@{
     Log = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
 })
 
+# The BCD store the BIOS bootmgr of an image reads, relative to its root ($null: none). Normally \boot\bcd; some
+# WinPE builds (Sergei Strelec: \SSTR\BCD, Nasiboot: \Efi\Fonts\BCD) use a patched bootmgr that reads another one.
+# Such a store sits next to a copy of the root bootmgr, which backups and other BCD files do not.
+$FindBiosBcd = {
+    param([string]$Root)
+    $Root = $Root.TrimEnd('\')
+    if (Test-Path -LiteralPath "$Root\boot\bcd" -PathType Leaf) { return 'boot\bcd' }
+    $bm = Get-Item -LiteralPath "$Root\bootmgr" -Force -ErrorAction SilentlyContinue
+    if (-not $bm -or $bm.PSIsContainer) { return $null }
+    $rel = @(foreach ($f in @(Get-ChildItem -LiteralPath "$Root\" -Recurse -File -Force -Filter 'bcd' -ErrorAction SilentlyContinue)) {
+        if ($f.Name -ine 'bcd') { continue }
+        $r = $f.FullName.Substring($Root.Length + 1)
+        if ($r -match '^efi\\microsoft\\boot\\' -or $r -notmatch '\\') { continue }
+        $twin = Get-Item -LiteralPath (Join-Path $f.DirectoryName 'bootmgr') -Force -ErrorAction SilentlyContinue
+        if ($twin -and -not $twin.PSIsContainer -and $twin.Length -eq $bm.Length) { $r }
+    })
+    if ($rel.Count) { return (@($rel | Sort-Object Length))[0] }
+    return $null
+}
+${function:Find-BiosBcd} = $FindBiosBcd
+
 $WorkerCommon = {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference    = 'SilentlyContinue'
+    if ($sync.Culture) { [Threading.Thread]::CurrentThread.CurrentCulture = $sync.Culture }
 
     function T([string]$Key) {
         $s = $sync.Str[$Key]; if ($null -eq $s) { $s = $Key }
@@ -10219,6 +11295,7 @@ $WorkerScan = {
         $sync.Scan = [pscustomobject]@{
             Kind = $kind; InstallRel = $rel; Editions = $eds; Arch = $arch; Build = $build; Version = $version
             Label = $label; TotalSize = $total; MaxFile = $maxFile; BootMax = $bootMax; FileCount = $files.Count
+            HasBcdBios = [bool](Find-BiosBcd $root); HasBcdUefi = (Test-Path -LiteralPath "$root\efi\microsoft\boot\bcd")
         }
         $sync.Result = 'ok'
     } catch {
@@ -10233,12 +11310,16 @@ $WorkerProcess = {
     $Prm = $sync.Params
     $src = $null
     $hwStopped = $false
+    $xSrc   = New-Object System.Collections.Generic.List[object]   # mounted extra WinPE ISOs
+    $xPlan  = New-Object System.Collections.Generic.List[object]   # their files: File, Side (boot|main), Rel
+    $xMenus = New-Object System.Collections.Generic.List[object]   # their boot menu entries
+    $xTools = New-Object System.Collections.Generic.List[object]   # their BIOS boot sector tools (DOS programs)
 
     function Copy-WithProgress($Jobs) {
         $total = 0.0
         foreach ($j in $Jobs) { $total += $j.File.Length }
         if ($total -le 0) { $total = 1 }
-        $done = 0.0; $last = -1000
+        $done = 0.0; $last = -1000; $blocked = 0
         $buf = New-Object byte[] (4MB)
         $sw = [Diagnostics.Stopwatch]::StartNew()
         foreach ($j in $Jobs) {
@@ -10246,7 +11327,26 @@ $WorkerProcess = {
             $dir = [IO.Path]::GetDirectoryName($j.Dest)
             if (!(Test-Path -LiteralPath $dir)) { [void][IO.Directory]::CreateDirectory($dir) }
             Log (T 'logCopy' $j.Dest)
-            $in = [IO.File]::OpenRead($j.File.FullName)
+            # a file the antivirus does not let us read (ERROR_VIRUS_INFECTED / ERROR_VIRUS_DELETED, e.g. a tool inside
+            # a WinPE ISO seen as unwanted software) is left out and logged; the job goes on. Some antivirus programs
+            # answer with ERROR_ACCESS_DENIED instead: on a mounted ISO (read-only, no permissions) that can only be
+            # them, so there it counts too - elsewhere (e.g. the changed boot.wim in %TEMP%) it stays an error.
+            try { $in = [IO.File]::OpenRead($j.File.FullName) }
+            catch {
+                $av = $false; $denied = $false; $ex = $_.Exception
+                while ($ex) {
+                    if ($ex.HResult -eq -2147024671 -or $ex.HResult -eq -2147024670) { $av = $true }
+                    if ($ex.HResult -eq -2147024891) { $denied = $true }
+                    $ex = $ex.InnerException
+                }
+                if ($denied -and -not $av) {
+                    try { $av = ([IO.DriveInfo]([IO.Path]::GetPathRoot($j.File.FullName))).DriveType -eq [IO.DriveType]::CDRom } catch {}
+                }
+                if (-not $av) { throw }
+                Log (T 'logCopyBlocked' $j.File.FullName)
+                $blocked++; $done += $j.File.Length
+                continue
+            }
             try {
                 $out = [IO.File]::Create($j.Dest)
                 try {
@@ -10270,6 +11370,7 @@ $WorkerProcess = {
         }
         $sync.Percent = 100
         $sync.Detail = ''
+        if ($blocked) { Log (T 'logCopyBlockedSum' $blocked); $sync.DoneText = T 'stDoneBlocked' $blocked; $sync.DoneWarn = $true }
     }
 
     function Invoke-DismApply([string]$Wim, [int]$Index, [string]$Dir) {
@@ -10333,8 +11434,11 @@ $WorkerProcess = {
     # (like Rufus). Works even when Windows Setup does not read AutoUnattend.xml; the unattend entries stay as a
     # fallback. The ISO is never touched: a copy of boot.wim in %TEMP% is changed and that copy goes to the drive.
     # Returns the changed copy (FileInfo), or $null when it could not be done (the copy then uses the original file).
-    $BootWim = @{ Dir = $null; Mount = $null; Mounted = $false; Hive = $null }
-    function Edit-BootWim([string]$Wim) {
+    # With $Tag (a Windows Setup ISO added as an extra): Setup is started through X:\sources\wbs_setup.cmd, which looks
+    # for \sources\<Tag>\sources\<Inst> on every drive and runs the setup.exe in that folder (a copy of the ISO's sources
+    # folder): so several Windows Setup ISOs can be on one drive, each one installing its own install.wim/esd.
+    $BootWim = @{ Dir = $null; Mount = $null; Mounted = $false; Hive = $null; Keep = (New-Object System.Collections.Generic.List[string]) }
+    function Edit-BootWim([string]$Wim, [bool]$Bypass = $true, [string]$Tag = '', [string]$Inst = '') {
         $BootWim.Dir = Join-Path $env:TEMP ('wbs_' + [guid]::NewGuid().ToString('N'))
         $BootWim.Mount = Join-Path $BootWim.Dir 'mount'
         try {
@@ -10356,15 +11460,51 @@ $WorkerProcess = {
             $BootWim.Hive = 'HKLM\WBS_BOOTWIM'
             $r = Invoke-Native "$env:windir\System32\reg.exe" "load $($BootWim.Hive) `"$($BootWim.Mount)\Windows\System32\config\SYSTEM`""
             if ($r.Code -ne 0) { $BootWim.Hive = $null; throw $r.Out.Trim() }
-            foreach ($v in 'BypassTPMCheck', 'BypassSecureBootCheck', 'BypassRAMCheck', 'BypassStorageCheck', 'BypassCPUCheck') {
-                $r = Invoke-Native "$env:windir\System32\reg.exe" "add $($BootWim.Hive)\Setup\LabConfig /v $v /t REG_DWORD /d 1 /f"
+            if ($Bypass) {
+                foreach ($v in 'BypassTPMCheck', 'BypassSecureBootCheck', 'BypassRAMCheck', 'BypassStorageCheck', 'BypassCPUCheck') {
+                    $r = Invoke-Native "$env:windir\System32\reg.exe" "add $($BootWim.Hive)\Setup\LabConfig /v $v /t REG_DWORD /d 1 /f"
+                    if ($r.Code -ne 0) { throw $r.Out.Trim() }
+                }
+            }
+            if ($Tag) {
+                $setup = 'X:\sources\setup.exe'
+                $r = Invoke-Native "$env:windir\System32\reg.exe" "query $($BootWim.Hive)\Setup /v CmdLine"
+                if ($r.Code -eq 0 -and $r.Out -match '(?m)CmdLine\s+REG_\w+\s+(\S.*?)\s*$') { $setup = $Matches[1] }
+                if ($setup -match 'wbs_setup\.cmd') { $setup = 'X:\sources\setup.exe' }
+                # the ISO's whole sources folder is in \sources\<Tag>\sources\: Setup started from there takes the
+                # install image next to it (as when Setup is run from a network share)
+                $want = "\sources\$Tag\sources\$Inst"
+                $cmd = @(
+                    '@echo off'
+                    'rem WinBoot Studio: runs the Setup of this image from its own folder'
+                    'setlocal'
+                    'set "WBSD="'
+                    'for /l %%n in (1,1,20) do ('
+                    "    for %%d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if not defined WBSD if exist `"%%d:$want`" set `"WBSD=%%d:\sources\$Tag\sources`""
+                    '    if defined WBSD goto run'
+                    '    ping -n 2 127.0.0.1 >nul'
+                    ')'
+                    "echo WinBoot Studio: $want was not found on any drive."
+                    'pause'
+                    $setup
+                    'exit /b'
+                    ':run'
+                    'cd /d "%WBSD%"'
+                    '"%WBSD%\setup.exe"'
+                ) -join "`r`n"
+                [void][IO.Directory]::CreateDirectory("$($BootWim.Mount)\sources")
+                [IO.File]::WriteAllText("$($BootWim.Mount)\sources\wbs_setup.cmd", $cmd + "`r`n", [Text.Encoding]::ASCII)
+                $r = Invoke-Native "$env:windir\System32\reg.exe" "add $($BootWim.Hive)\Setup /v CmdLine /t REG_SZ /d `"cmd.exe /c X:\sources\wbs_setup.cmd`" /f"
                 if ($r.Code -ne 0) { throw $r.Out.Trim() }
             }
             Close-BootWimHive
             $r = Invoke-Native "$env:windir\System32\Dism.exe" "/English /Unmount-Image /MountDir:`"$($BootWim.Mount)`" /Commit"
             if ($r.Code -ne 0) { Log $r.Out; throw (T 'errDism' $r.Code) }
             $BootWim.Mounted = $false
-            Log (T 'logBootWim' $idx)
+            if ($Bypass) { Log (T 'logBootWim' $idx) }
+            if ($Tag) { Log (T 'logBootWimSetup' $idx $want) }
+            # the copy stays until the job ends (it is copied to the drive later); a next call gets a folder of its own
+            $BootWim.Keep.Add($BootWim.Dir); $BootWim.Dir = $null
             return (Get-Item -LiteralPath $copy)
         } catch {
             if ($_.Exception.Message -eq 'WTG_CANCELLED') { throw }
@@ -10383,13 +11523,170 @@ $WorkerProcess = {
         }
         throw $r.Out.Trim()
     }
-    function Close-BootWim {
+    function Close-BootWim([switch]$All) {
         try { Close-BootWimHive } catch { Log $_.Exception.Message }
         if ($BootWim.Mounted) {
             $r = Invoke-Native "$env:windir\System32\Dism.exe" "/English /Unmount-Image /MountDir:`"$($BootWim.Mount)`" /Discard"
             if ($r.Code -ne 0) { Log $r.Out } else { $BootWim.Mounted = $false }
         }
         if ($BootWim.Dir -and -not $BootWim.Mounted) { Remove-Item -LiteralPath $BootWim.Dir -Recurse -Force -ErrorAction SilentlyContinue; $BootWim.Dir = $null }
+        if ($All) {
+            foreach ($d in $BootWim.Keep) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+            $BootWim.Keep.Clear()
+        }
+    }
+
+    # \WinBoot\WinBoot.id on the main partition: written as the very last step, so only a drive whose preparation
+    # finished has it. "USB -> ISO" works only with such a drive. The CD boot images (El Torito) of the source ISO are
+    # kept next to it (bios.img, uefi.img), as many WinPE ISOs have no etfsboot.com / efisys.bin among their files.
+    function Write-WbsId([string]$Main, $BootPart, $MainPart, [string]$Layout, [string]$Kind) {
+        try {
+            $dir = Join-Path $Main 'WinBoot'
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            $di = [IO.Directory]::CreateDirectory($dir)
+            $dk = Get-Disk -Number ([int]$Prm.Disk)
+            $did = '{0:X8}' -f [uint32]$dk.Signature
+            if ([string]$dk.PartitionStyle -eq 'GPT') { $did = ([string]$dk.Guid).Trim('{}').ToUpperInvariant() }
+            $mode = 'winpe'
+            if ($Layout -eq 'wtg') { $mode = 'wtg' } elseif ($Kind -eq 'windows') { $mode = 'setup' }
+            $bootOff = ''
+            if ($Layout -eq 'dual' -and $BootPart) { $bootOff = [string](Get-Partition -DiskNumber $dk.Number -PartitionNumber $BootPart.PartitionNumber).Offset }
+            $mainOff = [string](Get-Partition -DiskNumber $dk.Number -PartitionNumber $MainPart.PartitionNumber).Offset
+            $extras = @(@($Prm.Extras) | Where-Object { $_ } | ForEach-Object { ([string]$_.Name).Replace(';', ',') })
+            $lines = New-Object System.Collections.Generic.List[string]
+            $lines.Add('[WinBoot]')
+            $lines.Add("Version=$($Prm.AppVersion)")
+            $lines.Add(('Created={0:yyyy-MM-dd HH:mm}' -f (Get-Date)))
+            $lines.Add("Mode=$mode")
+            $lines.Add("Layout=$Layout")
+            $lines.Add("Disk=$did")
+            $lines.Add("BootOffset=$bootOff")
+            $lines.Add("MainOffset=$mainOff")
+            $lines.Add("Label=$($Prm.Label)")
+            $lines.Add('Image=' + [IO.Path]::GetFileName([string]$Prm.ImagePath))
+            $lines.Add('Extras=' + ($extras -join '; '))
+            if ($Prm.IsIso -and $mode -ne 'wtg') {
+                foreach ($b in @([W10SD.Iso]::ReadBootImages([string]$Prm.ImagePath))) {
+                    $n = 'bios'; if ($b.Platform -eq 0xEF) { $n = 'uefi' }
+                    [IO.File]::WriteAllBytes((Join-Path $dir "$n.img"), $b.Data)
+                    $lines.Add("$($n)Media=$($b.Media)")
+                }
+            }
+            [IO.File]::WriteAllLines((Join-Path $dir 'WinBoot.id'), $lines, (New-Object System.Text.UTF8Encoding $false))
+            $di.Attributes = [IO.FileAttributes]'Directory, Hidden, System'
+            Log (T 'logWritten' (Join-Path $dir 'WinBoot.id'))
+        } catch { Log (T 'logWbsIdFail' $_.Exception.Message) }
+    }
+
+    # Extra WinPE ISOs: one boot menu entry per WIM, added to one BCD store (\boot\bcd = BIOS, \efi\microsoft\boot\bcd = UEFI).
+    # Each entry is a copy of the main image's {default} entry (so it keeps the right loader settings for that store),
+    # pointed at the extra WIM through the main image's ramdisk options (\boot\boot.sdi).
+    function Add-ExtraMenus([string]$Bcd, $Menus, [string]$Fw, [int]$Timeout, [string]$MainName, $Tools) {
+        $exe = "$env:windir\System32\bcdedit.exe"
+        $st = "/store `"$Bcd`""
+        # the main image's entry gets its menu name, unless the image has a menu of its own with several entries
+        # (e.g. Sergei Strelec): renaming one of them would only confuse
+        $mainLabel = T 'xpDefMain'
+        $MainName = ([string]$MainName).Replace('"', '').Trim()
+        # the menu entries of the store
+        $order = New-Object System.Collections.Generic.List[string]
+        $r = Invoke-Native $exe "$st /enum {bootmgr} /v"
+        $in = $false
+        foreach ($l in ([string]$r.Out -split "`r?`n")) {
+            if ($l -match '^displayorder\s+(\{[^}]+\})') { $in = $true; $order.Add($Matches[1]); continue }
+            if ($in) { if ($l -match '^\s+(\{[^}]+\})') { $order.Add($Matches[1]) } else { break } }
+        }
+        # the entry new ones are copied from: {default}, or (some stores have no valid default, e.g. Nasiboot's UEFI one)
+        # the first OS loader of the menu; with none, new entries are made from scratch
+        $tpl = $null
+        $r = Invoke-Native $exe "$st /enum {default} /v"
+        if ($r.Code -eq 0 -and $r.Out -match '(?m)^osdevice\s') { $tpl = '{default}' }
+        else {
+            foreach ($g in $order) {
+                $q = Invoke-Native $exe "$st /enum $g /v"
+                if ($q.Code -eq 0 -and $q.Out -match '(?m)^osdevice\s') { $tpl = $g; $r = $q; break }
+            }
+        }
+        $tplOut = [string]$r.Out
+        if ($MainName -and $tpl) {
+            if ($order.Count -gt 1) {
+                Log (T 'logXpMainKept' $Fw.ToUpperInvariant() $order.Count)
+                if ($tplOut -match '(?m)^description\s+(.+?)\s*$') { $mainLabel = $Matches[1] }
+            }
+            else {
+                $r = Invoke-Native $exe "$st /set $tpl description `"$MainName`""
+                if ($r.Code -eq 0) { $mainLabel = $MainName; Log (T 'logXpMainName' $Fw.ToUpperInvariant() $MainName) } else { Log $r.Out }
+            }
+        }
+        $r = [pscustomobject]@{ Out = $tplOut }
+        $opt = $null
+        if ($r.Out -match 'ramdisk=\[[^\]]*\][^,\r\n]*,(\{[0-9a-fA-F-]{36}\})') { $opt = $Matches[1] }
+        if (-not $opt -and @($Menus).Count) {
+            [void](Invoke-Native $exe "$st /create {ramdiskoptions}")
+            [void](Invoke-Native $exe "$st /set {ramdiskoptions} ramdisksdidevice boot")
+            [void](Invoke-Native $exe "$st /set {ramdiskoptions} ramdisksdipath \boot\boot.sdi")
+            $opt = '{ramdiskoptions}'
+        }
+        $defId = $null; $defName = $null
+        foreach ($m in $Menus) {
+            Check-Cancel
+            if ($tpl) { $r = Invoke-Native $exe "$st /copy $tpl /d `"$($m.Menu)`"" }
+            else { $r = Invoke-Native $exe "$st /create /d `"$($m.Menu)`" /application osloader" }
+            $id = [regex]::Match($r.Out, '\{[0-9a-fA-F-]{36}\}').Value
+            if ($r.Code -ne 0 -or -not $id) { Log $r.Out; throw (T 'errXpBcd' $m.Menu) }
+            $dev = "ramdisk=[boot]\$($m.Wim),$opt"
+            $sets = @("device $dev", "osdevice $dev", 'bootmenupolicy Legacy')
+            if (-not $tpl) { $sets += 'winpe yes', 'detecthal yes' }
+            if ($m.Path)    { $sets += "path $($m.Path)" }
+            if ($m.SysRoot) { $sets += "systemroot $($m.SysRoot)" }
+            foreach ($s in $sets) {
+                $r = Invoke-Native $exe "$st /set $id $s"
+                if ($r.Code -ne 0) { Log $r.Out; throw (T 'errXpBcd' $m.Menu) }
+            }
+            foreach ($o in @($m.Opts)) {
+                if (-not $o -or $o.Name -notmatch '^\w+$') { continue }
+                $v = ([string]$o.Value).Replace('"', '')
+                $r = Invoke-Native $exe "$st /set $id $($o.Name) `"$v`""
+                if ($r.Code -ne 0) { Log "$($m.Menu): $($o.Name) $v - $($r.Out)" }
+            }
+            $r = Invoke-Native $exe "$st /displayorder $id /addlast"
+            if ($r.Code -ne 0) { Log $r.Out; throw (T 'errXpBcd' $m.Menu) }
+            Log (T 'logXp' $m.Menu $m.Wim $Fw.ToUpperInvariant())
+            if ($m.Def -and -not $defId) { $defId = $id; $defName = $m.Menu }
+        }
+        # boot sector tools (BIOS only): made new, their start file on the partition bootmgr runs from.
+        # A tool that cannot be added is logged and left out; it never stops the job.
+        foreach ($t in @($Tools)) {
+            if (-not $t) { continue }
+            Check-Cancel
+            $nm = ([string]$t.Menu).Replace('"', '').Trim(); if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($t.Path) }
+            $r = Invoke-Native $exe "$st /create /d `"$nm`" /application bootsector"
+            $id = [regex]::Match($r.Out, '\{[0-9a-fA-F-]{36}\}').Value
+            if ($r.Code -ne 0 -or -not $id) { Log $r.Out; continue }
+            $list = '/displayorder'; if ($t.InTools) { $list = '/toolsdisplayorder' }
+            $bad = $false
+            foreach ($a in "/set $id device boot", "/set $id path `"\$($t.Path)`"", "$list $id /addlast") {
+                $r = Invoke-Native $exe "$st $a"
+                if ($r.Code -ne 0) { Log $r.Out; $bad = $true; break }
+            }
+            if ($bad) { [void](Invoke-Native $exe "$st /delete $id /cleanup"); continue }
+            Log (T 'logXpTool' $nm $t.Path)
+        }
+        # text menu (works the same on BIOS and UEFI); the main entry gets it before another one may become the default.
+        # A wait of 0 boots the default entry at once, without a menu.
+        if ($Timeout -lt 0 -or $Timeout -gt 999) { $Timeout = 30 }
+        $show = 'yes'; if ($Timeout -eq 0) { $show = 'no' }
+        $acts = @()
+        if ($tpl) { $acts += "/set $tpl bootmenupolicy Legacy" }
+        if ($defId) { $acts += "/default $defId" }
+        elseif ($tpl -and $tpl -ne '{default}') { $acts += "/default $tpl" }   # repairs a store whose default was not valid
+        $acts += "/set {bootmgr} displaybootmenu $show", "/timeout $Timeout"
+        foreach ($a in $acts) {
+            $r = Invoke-Native $exe "$st $a"
+            if ($r.Code -ne 0) { Log $r.Out; if ($a -like '/default *') { $defName = $null } }
+        }
+        if (-not $defName) { $defName = $mainLabel }
+        Log (T 'logXpBoot' $Fw.ToUpperInvariant() $defName $Timeout)
     }
 
     try {
@@ -10416,6 +11713,116 @@ $WorkerProcess = {
                 $bootWimNew = Edit-BootWim $bootWimOrig
                 Check-Cancel
             }
+
+            # --- extra WinPE ISOs: WIMs keep their path (renamed to sources\wbs_peN.wim only on a clash), their other
+            #     files are copied next to the main image (a file that is already there is kept), their own boot files
+            #     are not needed
+            if ($Prm.Extras -and @($Prm.Extras).Count) {
+                Set-Step (T 'stXpPrepare')
+                $wimSide = 'main'; $fileSide = 'main'
+                if ($layout -eq 'dual') { $wimSide = 'boot'; if ($kind -ne 'windows') { $fileSide = 'boot' } }
+                $biosRel = Find-BiosBcd $root
+                if ($biosRel -and $biosRel -ne 'boot\bcd') { Log "BIOS BCD: \$biosRel" }
+                $hasBcd = @{ bios = [bool]$biosRel; uefi = (Test-Path -LiteralPath "$root\efi\microsoft\boot\bcd") }
+                $taken = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+                foreach ($f in $all) { [void]$taken.Add($f.FullName.Substring($rootLen)) }
+                $n = 0
+                foreach ($x in $Prm.Extras) {
+                    Check-Cancel
+                    $ents = @(foreach ($e in $x.Entries) {
+                        $why = $null
+                        if (-not $hasBcd[$e.Fw]) { $why = T 'logXpNoMenu' }
+                        elseif ($e.Fw -eq 'uefi' -and $e.Arch -ne $Prm.Arch) { $why = T 'logXpArch' $e.Arch $Prm.Arch }
+                        elseif ($e.Fw -eq 'bios' -and $e.Arch -notin 'x86', 'amd64') { $why = T 'logXpArch' $e.Arch 'x86/amd64' }
+                        if ($why) { Log (T 'logXpSkip' $e.Menu $e.Fw.ToUpperInvariant() $why); continue }
+                        $e
+                    })
+                    # boot sector tools only run from the BIOS menu
+                    $tls = @(@($x.Tools) | Where-Object { $_ })
+                    if ($tls.Count -and -not $hasBcd.bios) { Log (T 'logXpSkip' (T 'logXpToolsName' $x.Name $tls.Count) 'BIOS' (T 'logXpNoMenu')); $tls = @() }
+                    if (-not $ents.Count -and -not $tls.Count) { continue }
+                    $toolRel = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+                    # only the standard boot manager (\boot\bcd) surely shows a tools menu; patched ones (e.g. Nasiboot's)
+                    # may hide it, so there every tool goes to the main menu
+                    $toolsMenu = $biosRel -eq 'boot\bcd'
+                    if ($tls.Count -and -not $toolsMenu) { Log (T 'logXpToolsMain' $x.Name "\$biosRel") }
+                    foreach ($t in $tls) {
+                        [void]$toolRel.Add($t.Path)
+                        $inT = [bool]$t.InTools -and $toolsMenu
+                        $nm = $t.Desc; if (-not $inT) { $nm = "$($x.Name) - $($t.Desc)" }
+                        $xTools.Add([pscustomobject]@{ Menu = $nm; Path = $t.Path; InTools = $inT })
+                    }
+                    $xs = Mount-Source $x.Path $true
+                    $xSrc.Add($xs)
+                    $xr = $xs.Root.TrimEnd('\'); $xLen = $xr.Length + 1
+                    $wimMap = @{}
+                    # a Windows Setup ISO: its sources folder (with install.wim/esd) goes to a folder of its own
+                    # (\sources\wbs_<id>\sources\) and its boot.wim starts the Setup in that folder (several Windows Setup ISOs, and a main one, can share the drive);
+                    # the Windows 11 requirement bypass goes into the same boot.wim, like for a main Windows image
+                    $xBootNew = $null; $xInstRel = $null
+                    if ($x.IsWin) {
+                        $instName = $null
+                        foreach ($nm in 'install.wim', 'install.esd') { if (Test-Path -LiteralPath "$xr\sources\$nm") { $instName = $nm; break } }
+                        $tag = 'wbs_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+                        if ($instName -and (Test-Path -LiteralPath "$xr\sources\boot.wim")) {
+                            Set-Step (T 'stBootWim')
+                            $xBootNew = Edit-BootWim "$xr\sources\boot.wim" ([bool]$Prm.BootWimBypass) $tag $instName
+                            Check-Cancel
+                            Set-Step (T 'stXpPrepare')
+                        }
+                        if ($xBootNew) { $xInstRel = "sources\$tag\sources\$instName" }
+                        elseif ($instName -and -not $taken.Contains('sources\install.wim') -and -not $taken.Contains('sources\install.esd')) {
+                            # boot.wim could not be changed, but no other Setup is on the drive: the usual place still works
+                            $xInstRel = "sources\$instName"
+                        }
+                        else { throw (T 'errXpWinSetup' $x.Name) }
+                        Log (T 'logXpWinInst' $x.Name "\$xInstRel")
+                    }
+                    foreach ($e in $ents) {
+                        $key = $e.Wim.ToLowerInvariant()
+                        if (-not $wimMap.ContainsKey($key)) {
+                            # a WIM keeps its own path, so the ISO's own menus (its BCD, Grub4Dos) still find it; it is
+                            # renamed only when that path is already used, or has characters a bcdedit device can not take
+                            $rel = $e.Wim.TrimStart('\')
+                            if ($rel -cnotmatch '^[A-Za-z0-9_.\\-]+\.wim$' -or $taken.Contains($rel)) {
+                                do { $n++; $rel = "sources\wbs_pe$n.wim" } while ($taken.Contains($rel))
+                            }
+                            [void]$taken.Add($rel)
+                            $wimMap[$key] = $rel
+                            $wf = Get-Item -LiteralPath "$xr\$($e.Wim)" -Force
+                            if ($xBootNew -and $e.Wim.TrimStart('\') -ieq 'sources\boot.wim') { $wf = $xBootNew }
+                            $xPlan.Add([pscustomobject]@{ File = $wf; Side = $wimSide; Rel = $rel })
+                        }
+                        $xMenus.Add([pscustomobject]@{ Fw = $e.Fw; Menu = $e.Menu; Wim = $wimMap[$key]; Path = $e.Path; SysRoot = $e.SysRoot; Def = [bool]$x.IsDefault; Opts = @($e.Opts) })
+                    }
+                    # WIMs of the entries that were not chosen are left out
+                    $allWim = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+                    foreach ($w in @($x.AllWims)) { if ($w) { [void]$allWim.Add(([string]$w).TrimStart('\')) } }
+                    $skip = 0
+                    foreach ($f in @(Get-ChildItem -LiteralPath "$xr\" -Recurse -File -Force)) {
+                        $rel = $f.FullName.Substring($xLen)
+                        if ($wimMap.ContainsKey($rel.ToLowerInvariant()) -or $allWim.Contains($rel)) { continue }
+                        $side = $fileSide
+                        # bootmgr reads a tool's start file from its own partition ("device boot")
+                        if ($toolRel.Contains($rel)) { $side = $wimSide }
+                        # install.wim/esd of a Windows Setup ISO is often over 4 GB: never on the FAT32 partition
+                        if ($x.IsWin -and $rel -match '^sources\\install\.(wim|esd)$') { $side = 'main'; $rel = $xInstRel }
+                        # with its own Setup folder, the whole sources folder goes there: Setup runs from it
+                        elseif ($xBootNew -and $rel -match '^sources\\') { $side = 'main'; $rel = "sources\$tag\$rel" }
+                        # only the ISO's own boot files are left out; other folders under efi\ (tools, drivers) are copied
+                        if ($rel -match '^(boot|efi\\boot|efi\\microsoft\\boot)\\' -or $rel -match '^bootmgr(\.efi)?$') {
+                            if ($rel -ne 'boot\boot.sdi' -or $taken.Contains($rel)) { continue }
+                            $side = $wimSide
+                        }
+                        if (-not $taken.Add($rel)) { $skip++; continue }
+                        $xPlan.Add([pscustomobject]@{ File = $f; Side = $side; Rel = $rel })
+                    }
+                    if ($skip) { Log (T 'logXpKept' $x.Name $skip) }
+                }
+            }
+            $xBoot = @($xPlan | Where-Object { $_.Side -eq 'boot' } | ForEach-Object { $_.File })
+            $xMain = [double](@($xPlan | Where-Object { $_.Side -eq 'main' } | ForEach-Object { $_.File }) | Measure-Object -Property Length -Sum).Sum
+
             if ($layout -eq 'dual') {
                 if ($kind -eq 'windows') {
                     $fatFiles = @($all | Where-Object {
@@ -10428,14 +11835,14 @@ $WorkerProcess = {
                     $fatFiles = $all
                     $minFat = 512MB
                 }
-                if (@($fatFiles | Where-Object { $_.Length -ge 4GB }).Count) { throw (T 'errFat32Big') }
-                $fatBytes = [double]($fatFiles | Measure-Object -Property Length -Sum).Sum
-                $fatSize  = [uint64]([math]::Max($minFat, [math]::Ceiling(($fatBytes * 1.08 + 64MB) / 1MB) * 1MB))
+                if (@(@($fatFiles) + $xBoot | Where-Object { $_.Length -ge 4GB }).Count) { throw (T 'errFat32Big') }
+                $fatBytes = [double](@($fatFiles) + $xBoot | Measure-Object -Property Length -Sum).Sum
+                $fatSize  = [uint64]([math]::Max([double]$minFat, [math]::Ceiling(($fatBytes * 1.08 + 64MB) / 1MB) * 1MB))
                 if ($fatSize -gt 32GB) { throw (T 'errFat32Big') }
-                $need = $fatSize + [double]($mainFiles | Measure-Object -Property Length -Sum).Sum + 256MB
+                $need = $fatSize + [double]($mainFiles | Measure-Object -Property Length -Sum).Sum + $xMain + 256MB
             } else {
                 $mainFiles = $all
-                $need = [double]($all | Measure-Object -Property Length -Sum).Sum + 256MB
+                $need = [double]($all | Measure-Object -Property Length -Sum).Sum + $xMain + 256MB
             }
         }
         if ($need -gt $diskSize) { throw (T 'errTooSmall' ($need / 1GB) ($diskSize / 1GB)) }
@@ -10489,7 +11896,7 @@ $WorkerProcess = {
             $bootLetter = Wait-Letter $D $bp.PartitionNumber
             $fatLabel = 'BOOT'
             if ($layout -eq 'wtg') { $fatLabel = 'SYSTEM' }
-            elseif ($kind -ne 'windows') { $fatLabel = ($Prm.Label -replace '[^A-Za-z0-9_\- ]', '').Trim(); if ($fatLabel.Length -gt 11) { $fatLabel = $fatLabel.Substring(0, 11) }; if (-not $fatLabel) { $fatLabel = 'WINPE' } }
+            elseif ($kind -ne 'windows') { $fatLabel = ($Prm.Label -creplace '[^A-Za-z0-9_\- ]', '').Trim(); if ($fatLabel.Length -gt 11) { $fatLabel = $fatLabel.Substring(0, 11) }; if (-not $fatLabel) { $fatLabel = 'WINPE' } }
             Format-Volume -DriveLetter $bootLetter -FileSystem FAT32 -NewFileSystemLabel $fatLabel -Force -Confirm:$false | Out-Null
             $boot = "$($bootLetter):"
 
@@ -10515,8 +11922,27 @@ $WorkerProcess = {
                     $jobs.Add([pscustomobject]@{ File = $from; Dest = (Join-Path $set[0] $f.FullName.Substring($rootLen)) })
                 }
             }
+            foreach ($p in $xPlan) {
+                $to = $main; if ($p.Side -eq 'boot') { $to = $boot }
+                $jobs.Add([pscustomobject]@{ File = $p.File; Dest = (Join-Path $to $p.Rel) })
+            }
             Set-Step (T 'stCopy') 0
             Copy-WithProgress $jobs
+
+            if ($xMenus.Count -or $xTools.Count) {
+                Set-Step (T 'stXpMenu') 100
+                $menuRoot = $main; if ($layout -eq 'dual') { $menuRoot = $boot }
+                foreach ($fw in 'bios', 'uefi') {
+                    $bcd = "$menuRoot\$biosRel"; if ($fw -eq 'uefi') { $bcd = "$menuRoot\efi\microsoft\boot\bcd" }
+                    $ms = @($xMenus | Where-Object { $_.Fw -eq $fw })
+                    $ts = @(); if ($fw -eq 'bios') { $ts = $xTools.ToArray() }
+                    if (($ms.Count -or $ts.Count) -and (Test-Path -LiteralPath $bcd)) {
+                        Add-ExtraMenus $bcd $ms $fw ([int]$Prm.XpTimeout) ([string]$Prm.XpMainName) $ts
+                    }
+                    elseif (Test-Path -LiteralPath $bcd) { Log (T 'logXpNoneFw' $fw.ToUpperInvariant()) }
+                }
+                Remove-Item "$menuRoot\$biosRel.*", "$menuRoot\efi\microsoft\boot\bcd.*" -Force -ErrorAction SilentlyContinue
+            }
 
             if ($kind -eq 'windows') {
                 Set-Step (T 'stBcd') 100
@@ -10528,7 +11954,9 @@ $WorkerProcess = {
                     }
                 }
                 Remove-Item "$bcdRoot\boot\bcd.*", "$bcdRoot\efi\microsoft\boot\bcd.*" -Force -ErrorAction SilentlyContinue
-
+            }
+            # setup options: for a main Windows image, or a Windows Setup ISO added as an extra
+            if ($kind -eq 'windows' -or @(@($Prm.Extras) | Where-Object { $_ -and $_.IsWin }).Count) {
                 Set-Step (T 'stUnattend') 100
                 $target = Join-Path $main 'AutoUnattend.xml'
                 if ($Prm.CustomXml) {
@@ -10584,6 +12012,7 @@ $WorkerProcess = {
                                            'set id=c12a7328-f81f-11d2-ba4b-00a0c93ec93b override', 'exit')
             }
         }
+        Write-WbsId $main $bp $mp $layout $kind
         $sync.Result = 'ok'
     } catch {
         if ($sync.Cancel -or $_.Exception.Message -eq 'WTG_CANCELLED') {
@@ -10593,8 +12022,193 @@ $WorkerProcess = {
         }
     } finally {
         if ($sync.Proc) { try { if (-not $sync.Proc.HasExited) { $sync.Proc.Kill() } } catch {}; $sync.Proc = $null }
-        Close-BootWim
+        Close-BootWim -All
+        foreach ($xs in $xSrc) { Dismount-Source $xs }
         Dismount-Source $src
+        if ($hwStopped) { Start-Service ShellHWDetection -ErrorAction SilentlyContinue }
+        $sync.Done = $true
+    }
+}
+
+# USB drive prepared by WinBoot Studio -> bootable ISO (IMAPI2, UDF, BIOS + UEFI). The files of the boot partition come
+# first: on a two-partition Windows Setup drive the main partition also holds the untouched boot files of the ISO.
+$WorkerIso = {
+    $Prm = $sync.Params
+    $opened = New-Object System.Collections.Generic.List[object]   # partitions given a drive letter only for this
+    $hwStopped = $false
+    $out = $null; $done = $false
+    $fsi = $null; $res = $null; $st = $null; $bos = $null
+
+    function Format-Bytes([double]$B) {
+        if ($B -ge 1GB) { return ('{0:N2} GB' -f ($B / 1GB)) }
+        return ('{0:N0} MB' -f ($B / 1MB))
+    }
+
+    function Open-Part($P) {
+        if ([int]$P.DriveLetter -ne 0) { return "$($P.DriveLetter):" }
+        try { Add-PartitionAccessPath -DiskNumber $P.DiskNumber -PartitionNumber $P.PartitionNumber -AssignDriveLetter -ErrorAction Stop } catch {
+            # an EFI system partition only takes a letter through diskpart
+            Invoke-Diskpart -NoThrow @("select disk $($P.DiskNumber)", "select partition $($P.PartitionNumber)", 'assign', 'exit')
+        }
+        for ($i = 0; $i -lt 40; $i++) {
+            $q = Get-Partition -DiskNumber $P.DiskNumber -PartitionNumber $P.PartitionNumber
+            if ([int]$q.DriveLetter -ne 0) {
+                $opened.Add($q)
+                Log (T 'logIsoOpen' $q.PartitionNumber "$($q.DriveLetter):")
+                return "$($q.DriveLetter):"
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        throw (T 'errNoLetter')
+    }
+
+    try {
+        $D = [int]$Prm.Disk
+        Set-Step (T 'stIsoRead')
+        try { Stop-Service ShellHWDetection -Force -ErrorAction Stop; $hwStopped = $true } catch {}
+        $parts = @(Get-Partition -DiskNumber $D)
+        $roots = New-Object System.Collections.Generic.List[string]
+        foreach ($off in @($Prm.BootOffset, $Prm.MainOffset)) {
+            if (-not $off) { continue }
+            $p = $parts | Where-Object { [string]$_.Offset -eq $off } | Select-Object -First 1
+            if (-not $p) { throw (T 'errIsoChanged') }
+            $roots.Add((Open-Part $p))
+        }
+        $mainRoot = $roots[$roots.Count - 1]
+
+        # --- the files; the first partition wins when both have the same file
+        $map = New-Object 'System.Collections.Generic.Dictionary[string,System.IO.FileInfo]' ([StringComparer]::OrdinalIgnoreCase)
+        $dup = 0; $total = 0.0; $big = $false
+        foreach ($r in $roots) {
+            $len = $r.Length + 1
+            foreach ($top in @(Get-ChildItem -LiteralPath "$r\" -Force)) {
+                if ($top.Name -in 'System Volume Information', '$RECYCLE.BIN', 'WinBoot') { continue }
+                $fl = @($top)
+                if ($top.PSIsContainer) { $fl = @(Get-ChildItem -LiteralPath $top.FullName -Recurse -File -Force) }
+                foreach ($f in $fl) {
+                    Check-Cancel
+                    $rel = $f.FullName.Substring($len)
+                    if ($map.ContainsKey($rel)) { $dup++; continue }
+                    $map[$rel] = $f; $total += $f.Length
+                    if ($f.Length -ge 4GB) { $big = $true }
+                }
+            }
+        }
+        # no "Press any key to boot from CD or DVD" on BIOS: etfsboot.com asks only when \boot\bootfix.bin is on the disc
+        if ($map.ContainsKey('boot\bootfix.bin')) { $total -= $map['boot\bootfix.bin'].Length; [void]$map.Remove('boot\bootfix.bin'); Log (T 'logIsoNoPrompt' 'BIOS' 'boot\bootfix.bin') }
+        Log (T 'logIsoFiles' $map.Count ($total / 1GB) $dup)
+
+        # --- CD boot images. UEFI: efisys_noprompt.bin of Windows first (no "Press any key"), else the image of the source
+        #     ISO kept by WinBoot Studio, else efisys.bin. BIOS: the kept image, else etfsboot.com.
+        $boot = @()
+        foreach ($fw in 'bios', 'uefi') {
+            $plat = 0; if ($fw -eq 'uefi') { $plat = 0xEF }
+            $file = $null; $media = 0
+            $kept = Join-Path $mainRoot "WinBoot\$fw.img"
+            $np = 'efi\microsoft\boot\efisys_noprompt.bin'
+            if ($fw -eq 'uefi' -and $map.ContainsKey($np)) {
+                $file = $map[$np].FullName
+                Log (T 'logIsoNoPrompt' 'UEFI' $np)
+            } elseif (Test-Path -LiteralPath $kept) {
+                $file = $kept
+                $m = 0; if ([int]::TryParse([string]$Prm.Id["$($fw)Media"], [ref]$m)) { $media = $m }
+            } else {
+                $cand = @('boot\etfsboot.com'); if ($fw -eq 'uefi') { $cand = @('efi\microsoft\boot\efisys.bin') }
+                foreach ($c in $cand) { if ($map.ContainsKey($c)) { $file = $map[$c].FullName; break } }
+            }
+            if ($file) { $boot += [pscustomobject]@{ Fw = $fw; Plat = $plat; File = $file; Media = $media }; Log (T 'logIsoBoot' $fw.ToUpperInvariant() $file) }
+            else { Log (T 'logIsoNoFw' $fw.ToUpperInvariant()) }
+        }
+        if (-not $boot.Count) { throw (T 'errIsoNoBoot') }
+
+        # --- room for the ISO
+        $outDir = [IO.Path]::GetDirectoryName($Prm.Out)
+        $need = $total * 1.02 + 64MB
+        try {
+            $free = [double](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Prm.Out))).AvailableFreeSpace
+            if (Test-Path -LiteralPath $Prm.Out) { $free += (Get-Item -LiteralPath $Prm.Out).Length }
+            if ($free -lt $need) { throw (T 'errIsoSpace' $outDir ($need / 1GB) ($free / 1GB)) }
+        } catch [System.ArgumentException] {}
+
+        # --- file system image (UDF: files over 4 GB, like the Windows ISOs)
+        Set-Step (T 'stIsoBuild')
+        $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
+        $fsi.FileSystemsToCreate = 4
+        $fsi.UDFRevision = 0x102
+        $fsi.FreeMediaBlocks = 0
+        $vol = ([string]$Prm.Label -creplace '[^A-Za-z0-9_\-]', '_').Trim('_')
+        if (-not $vol) { $vol = 'WINBOOT' }
+        if ($vol.Length -gt 32) { $vol = $vol.Substring(0, 32) }
+        $fsi.VolumeName = $vol
+        $dirs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $i = 0
+        foreach ($rel in @($map.Keys | Sort-Object)) {
+            Check-Cancel
+            $seg = $rel.Split('\'); $acc = ''
+            for ($k = 0; $k -lt $seg.Count - 1; $k++) {
+                if ($acc) { $acc += '\' }
+                $acc += $seg[$k]
+                if ($dirs.Add($acc)) { $fsi.Root.AddDirectory($acc) }
+            }
+            $fsi.Root.AddFile($rel, [W10SD.Iso]::OpenStream($map[$rel].FullName))
+            $i++
+            if ($i % 50 -eq 0) { $sync.Percent = $i * 100.0 / $map.Count; $sync.Detail = $rel }
+        }
+        $bos = New-Object System.Collections.Generic.List[object]
+        foreach ($b in $boot) {
+            $bo = New-Object -ComObject IMAPI2FS.BootOptions
+            $bo.Manufacturer = 'WinBoot'
+            $bo.PlatformId = $b.Plat
+            $bo.AssignBootImage([W10SD.Iso]::OpenStream($b.File))
+            # set after the image: IMAPI picks a floppy emulation for 1.44 / 2.88 MB images by itself
+            $bo.Emulation = $b.Media
+            $bos.Add($bo)
+        }
+        if ($bos.Count -gt 1) { [W10SD.Iso]::SetBootOptions($fsi, $bos.ToArray()) } else { $fsi.BootImageOptions = $bos[0] }
+        $sync.Detail = ''; $sync.Percent = -1
+        $res = $fsi.CreateResultImage()
+        $st = $res.ImageStream
+        $size = [double]$res.TotalBlocks * $res.BlockSize
+
+        # --- write it
+        Set-Step (T 'stIsoWrite' ([IO.Path]::GetFileName($Prm.Out))) 0
+        $out = New-Object IO.FileStream($Prm.Out, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read, 1MB)
+        $buf = New-Object byte[] (4MB)
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $last = -1000; $w = 0.0
+        while (($n = [W10SD.Iso]::Pump($st, $out, $buf)) -gt 0) {
+            Check-Cancel
+            $w += $n
+            if ($sw.ElapsedMilliseconds - $last -ge 200) {
+                $last = $sw.ElapsedMilliseconds
+                $eta = '--:--:--'
+                if ($sw.Elapsed.TotalSeconds -gt 1) { $eta = [TimeSpan]::FromSeconds([math]::Round(($size - $w) / ($w / $sw.Elapsed.TotalSeconds))).ToString('hh\:mm\:ss') }
+                $sync.Percent = [math]::Min(100, $w * 100 / $size)
+                $sync.Detail = T 'dtIsoWrite' (Format-Bytes $w) (Format-Bytes $size) $eta
+            }
+        }
+        $out.Dispose(); $out = $null
+        $sync.Percent = 100; $sync.Detail = ''
+        Log (T 'logIsoDone' $Prm.Out (Format-Bytes $w))
+        $sync.DoneText = T 'stIsoDone'
+        $done = $true
+        $sync.Result = 'ok'
+    } catch {
+        if ($sync.Cancel -or $_.Exception.Message -eq 'WTG_CANCELLED') {
+            $sync.Result = 'cancel'; Log (T 'stCancelled')
+        } else {
+            $sync.Result = 'error'; $sync.Error = $_.Exception.Message; Log ('ERROR: ' + $_.Exception.Message)
+        }
+    } finally {
+        if ($out) { try { $out.Dispose() } catch {} }
+        if (-not $done -and $Prm.Out -and (Test-Path -LiteralPath $Prm.Out)) { Remove-Item -LiteralPath $Prm.Out -Force -ErrorAction SilentlyContinue }
+        # IMAPI keeps the files of the drive open until its objects are gone
+        $st = $null; $res = $null; $bos = $null; $fsi = $null
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
+        foreach ($q in $opened) {
+            $l = "$($q.DriveLetter):"
+            try { Remove-PartitionAccessPath -DiskNumber $q.DiskNumber -PartitionNumber $q.PartitionNumber -AccessPath "$l\" -ErrorAction Stop }
+            catch { Invoke-Diskpart -NoThrow @("select disk $($q.DiskNumber)", "select partition $($q.PartitionNumber)", "remove letter=$($l[0])", 'exit') }
+        }
         if ($hwStopped) { Start-Service ShellHWDetection -ErrorAction SilentlyContinue }
         $sync.Done = $true
     }
@@ -10603,9 +12217,9 @@ $WorkerProcess = {
 function Start-Worker([scriptblock]$Script, [hashtable]$Params, [scriptblock]$OnDone) {
     $str = $Lang.en.Clone()
     foreach ($k in $Lang[$App.Lang].Keys) { $str[$k] = $Lang[$App.Lang][$k] }
-    $sync.Str = $str; $sync.Params = $Params
+    $sync.Str = $str; $sync.Params = $Params; $sync.Culture = [Threading.Thread]::CurrentThread.CurrentCulture
     $sync.Done = $false; $sync.Cancel = $false; $sync.Result = $null; $sync.Error = $null
-    $sync.Percent = -1; $sync.Status = ''; $sync.Detail = ''; $sync.Proc = $null; $sync.Scan = $null
+    $sync.Percent = -1; $sync.Status = ''; $sync.Detail = ''; $sync.Proc = $null; $sync.Scan = $null; $sync.DoneText = $null; $sync.DoneWarn = $false
 
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'; $rs.ThreadOptions = 'ReuseThread'
@@ -10613,7 +12227,7 @@ function Start-Worker([scriptblock]$Script, [hashtable]$Params, [scriptblock]$On
     $rs.SessionStateProxy.SetVariable('sync', $sync)
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
-    [void]$ps.AddScript($WorkerCommon.ToString() + "`r`n" + $Script.ToString())
+    [void]$ps.AddScript($WorkerCommon.ToString() + "`r`nfunction Find-BiosBcd {" + $FindBiosBcd.ToString() + "}`r`n" + $Script.ToString())
     $App.Worker   = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke() }
     $App.OnDone   = $OnDone
     $App.JobStart = Get-Date
@@ -10649,7 +12263,12 @@ function Read-LogQueue {
     $line = $null
     $sb = New-Object System.Text.StringBuilder
     while ($sync.Log.TryDequeue([ref]$line)) { [void]$sb.Append($line).Append("`r`n") }
-    if ($sb.Length -and $LogBox) { $LogBox.AppendText($sb.ToString()) }
+    if (-not ($sb.Length -and $LogBox)) { return }
+    # follow new lines while the end is in view; a reader who scrolled up stays where they are
+    $end = $LogBox.GetPositionFromCharIndex([math]::Max(0, $LogBox.TextLength - 1))
+    $atEnd = ($LogBox.TextLength -eq 0) -or ($end.Y -le $LogBox.ClientSize.Height + 2 * $LogBox.Font.Height)
+    $LogBox.AppendText($sb.ToString())
+    if ($atEnd) { $LogBox.SelectionStart = $LogBox.TextLength; $LogBox.SelectionLength = 0; $LogBox.ScrollToCaret() }
 }
 
 # returns 'OK' / 'Yes' / 'No' / 'Cancel'
@@ -10712,11 +12331,16 @@ function Get-TargetDisks {
 $Form = New-Object W10SD.AppForm
 $Form.Title = 'WinBoot Studio'
 $Form.MinimizeBox = $true
-$Form.SubtitleRight = 520
+$Form.SubtitleRight = 516
 $Form.SetDesignSize(800, 650)
 
-$btnLang  = New-Ctl 'FlatButton' $Form 530 24 122 34
-$btnAbout = New-Ctl 'FlatButton' $Form 660 24 120 34
+$btnLang  = New-Ctl 'FlatButton' $Form 526 24 104 34
+$btnAbout = New-Ctl 'FlatButton' $Form 636 24 104 34
+# theme switch: an icon only (sun in the dark theme, moon in the light one), so it needs no text in the language files
+$btnTheme = New-Ctl 'FlatButton' $Form 746 24 34 34
+$btnTheme.Font = [W10SD.Theme]::Icon
+function Set-ThemeGlyph { $btnTheme.Text = if ([W10SD.Theme]::Light) { [string][char]0xE708 } else { [string][char]0xE706 } }
+Set-ThemeGlyph
 
 # --- card: source and target
 $cardSrc = New-Ctl 'Card' $Form 20 84 380 392
@@ -10735,7 +12359,8 @@ $tgHDD      = New-Ctl 'Toggle' $cardSrc 18 252 344 26
 $tgVHD      = New-Ctl 'Toggle' $cardSrc 18 284 344 26
 $tgHDD.Checked = [bool][int](Get-Setting 'ListHDD' 0)
 $tgVHD.Checked = [bool][int](Get-Setting 'ListVHD' 0)
-$lblSafe    = New-Text $cardSrc 18 354 344 20 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim)
+$btnExtras  = New-Ctl 'FlatButton' $cardSrc 18 318 344 32
+$lblSafe    = New-Text $cardSrc 18 358 344 20 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim)
 
 # --- card: options
 $cardOpt = New-Ctl 'Card' $Form 412 84 368 392
@@ -10769,6 +12394,7 @@ $lblDetail = New-Text $cardStat 18 62 724 20 ([W10SD.Theme]::Small) ([W10SD.Them
 
 # --- bottom buttons
 $btnLog   = New-Ctl 'FlatButton' $Form 20 596 120 38
+$btnIso   = New-Ctl 'FlatButton' $Form 148 596 160 38
 $btnClose = New-Ctl 'FlatButton' $Form 530 596 120 38
 $btnStart = New-Ctl 'FlatButton' $Form 660 596 120 38
 $btnStart.Primary = $true
@@ -10818,11 +12444,26 @@ $btnLogSave.Add_Click({
 #region ---------------------------------------------------------------- UI state
 function Get-Mode { if ($segMode.SelectedIndex -eq 1) { return 'wtg' } return 'setup' }
 
+# extra WinPE ISOs can be added when the main image starts with the Windows Boot Manager (it has a BCD store)
+function Test-XpAllowed {
+    $sc = $App.Scan
+    return [bool]($sc -and (Get-Mode) -eq 'setup' -and $sc.Kind -in 'windows', 'winpe' -and ($sc.HasBcdBios -or $sc.HasBcdUefi))
+}
+function Get-ActiveExtras { if (Test-XpAllowed) { return @($App.Extras) } return @() }
+
 function Test-DualPossible {
     $sc = $App.Scan
     if (-not $sc) { return $true }
-    if ($sc.Kind -eq 'winpe') { return ($sc.MaxFile -lt 4GB -and $sc.TotalSize -le 30GB) }
-    if ($sc.Kind -eq 'windows') { return ($sc.BootMax -lt 4GB) }
+    $xs = @(Get-ActiveExtras)
+    $xWim = 0.0; $xMax = 0.0; $xTotal = 0.0
+    foreach ($x in $xs) {
+        # install.wim/esd of a Windows Setup ISO goes to the NTFS partition
+        $mf = [double]$x.MaxFile; $tt = [double]$x.Total
+        if ($x.IsWin) { $mf = [double]$x.MaxFat; $tt -= [double]$x.InstSize }
+        $xWim = [math]::Max([double]$xWim, [double]$x.WimMax); $xMax = [math]::Max([double]$xMax, $mf); $xTotal += $tt
+    }
+    if ($sc.Kind -eq 'winpe') { return ([math]::Max([double]$sc.MaxFile, $xMax) -lt 4GB -and ($sc.TotalSize + $xTotal) -le 30GB) }
+    if ($sc.Kind -eq 'windows') { return ([math]::Max([double]$sc.BootMax, $xWim) -lt 4GB) }
     return $true
 }
 
@@ -10895,6 +12536,11 @@ function Update-Rules {
     if ($wtg) { $segFS.SelectedIndex = 0 }
     $segFS.Enabled = (-not $b) -and (-not $wtg)
     foreach ($c in $btnBrowse, $dropDevice, $btnRefresh, $tgHDD, $tgVHD, $segScheme, $fldLabel, $dropCluster, $tgQuick) { $c.Enabled = -not $b }
+    $btnExtras.Text = T 'btnExtras' @($App.Extras).Count
+    # Windows To Go has no boot menu: the list is kept, but not used
+    if ((Get-Mode) -eq 'wtg') { $btnExtras.Text = T 'btnExtrasWtg' }
+    $btnExtras.Enabled = (-not $b) -and (Test-XpAllowed)
+    $btnIso.Enabled = -not $b
     Update-LayoutHint
     $btnStart.Enabled = (-not $b) -and ($null -ne $App.Scan) -and ($dropDevice.SelectedIndex -ge 0) -and ($App.Devices.Count -gt 0)
 }
@@ -10962,9 +12608,10 @@ function Apply-Language {
     $segLayout.SetOptions([string[]]@((T 'layAuto'), (T 'layDual'), (T 'layUefi')))
     $dropCluster.SetItems([string[]]@((T 'clDefault'), ('4096 ' + (T 'bytes')), ('8192 ' + (T 'bytes')),
         ('16 ' + (T 'kb')), ('32 ' + (T 'kb')), ('64 ' + (T 'kb'))), ([math]::Max(0, $dropCluster.SelectedIndex)))
-    $btnLog.Text = T 'btnLog'; $btnStart.Text = T 'btnStart'
+    $btnLog.Text = T 'btnLog'; $btnIso.Text = T 'btnIso'; $btnStart.Text = T 'btnStart'
     if ($App.Busy) { $btnClose.Text = T 'btnCancel' } else { $btnClose.Text = T 'btnClose' }
     $ToolTip.SetToolTip($btnRefresh, (T 'ttRefresh'))
+    $ToolTip.SetToolTip($btnExtras, (T 'ttExtras'))
     foreach ($mi in $LangMenu.Items) { $mi.Checked = ($mi.Tag -eq $App.Lang) }
     $LogForm.Text = T 'logTitle'; $btnLogClear.Text = T 'btnClear'; $btnLogSave.Text = T 'btnSave'; $btnLogClose.Text = T 'btnCloseDlg'
     Update-ImageInfo
@@ -10995,8 +12642,11 @@ function Get-HostRegional {
     return @{ Input = $il; System = $sl; User = (Get-Culture).Name; TZ = $tz }
 }
 
+# $Arch: one architecture, or several joined with '+' (Windows Setup ISOs of different architectures on one drive):
+# every component is then written once for each of them, and Setup uses the one that matches
 function New-UnattendXml($Opt, [string]$Arch, [string]$Mode) {
-    $attr = ' processorArchitecture="' + $Arch + '" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    $archs = @(([string]$Arch -split '\+') | Where-Object { $_ } | Sort-Object -Unique); if (-not $archs.Count) { $archs = @('amd64') }
+    $attr = ' processorArchitecture="{WBS_ARCH}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
     $esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
     $pe = @(); $sp = @()
     if ($Mode -eq 'setup' -and $Opt.Req) {
@@ -11022,6 +12672,9 @@ function New-UnattendXml($Opt, [string]$Arch, [string]$Mode) {
         $n = 1
         foreach ($c in $pe) { $x.Add("        <RunSynchronousCommand wcm:action=`"add`"><Order>$n</Order><Path>$c</Path></RunSynchronousCommand>"); $n++ }
         $x.Add('      </RunSynchronous>')
+        # Windows 10 Setup stops with "cannot read the <ProductKey> setting" when the windowsPE pass has no UserData;
+        # an empty key keeps the normal behaviour (the edition / key pages appear as usual) and Windows 11 accepts it too.
+        $x.Add('      <UserData><ProductKey><Key /></ProductKey></UserData>')
         $x.Add('    </component>')
         $x.Add('  </settings>')
     }
@@ -11080,7 +12733,18 @@ function New-UnattendXml($Opt, [string]$Arch, [string]$Mode) {
         $x.Add('  </settings>')
     }
     $x.Add('</unattend>')
-    return ($x -join "`r`n")
+    $out = New-Object System.Collections.Generic.List[string]
+    $blk = $null
+    foreach ($l in $x) {
+        if ($l.StartsWith('    <component ')) { $blk = New-Object System.Collections.Generic.List[string] }
+        if ($null -eq $blk) { $out.Add($l); continue }
+        $blk.Add($l)
+        if ($l -eq '    </component>') {
+            foreach ($a in $archs) { foreach ($b in $blk) { $out.Add($b.Replace('{WBS_ARCH}', $a)) } }
+            $blk = $null
+        }
+    }
+    return ($out -join "`r`n")
 }
 
 function New-SanPolicyXml([string]$Arch) {
@@ -11215,6 +12879,463 @@ function Show-UXDialog([string]$Mode, [int]$Build) {
     return $res
 }
 
+#region ---------------------------------------------------------------- Extra WinPE ISOs
+# bcdedit /enum /v output -> one hashtable per entry: element name -> values ('@id' = the entry's GUID).
+# Only the first line of a block (the identifier) has a translated name; element names are always English.
+function Get-BcdBlocks($Lines) {
+    $blocks = New-Object System.Collections.Generic.List[object]
+    $cur = $null; $last = $null
+    foreach ($l in @($Lines)) {
+        $l = [string]$l
+        if ($l -match '^-{3,}\s*$') { $cur = @{}; $blocks.Add($cur); $last = $null; continue }
+        if (-not $cur) { continue }
+        if (-not $l.Trim()) { $cur = $null; continue }
+        if ($l -match '^\s+(\S.*)$') { if ($last) { $cur[$last] = @($cur[$last]) + $Matches[1].Trim() }; continue }
+        if ($l -match '^(\S+)\s+(.*)$') {
+            $k = $Matches[1].ToLowerInvariant(); $v = $Matches[2].Trim()
+            if (-not $cur.ContainsKey('@id') -and $v -match '^\{[0-9a-fA-F-]{36}\}$') { $cur['@id'] = $v; $last = $null; continue }
+            $cur[$k] = @($v); $last = $k
+        }
+    }
+    return $blocks
+}
+
+# start settings of a WinPE entry that are taken over to its copy (bcdedit /v element names)
+$XpBootOpts = 'loadoptions', 'nx', 'pae', 'nointegritychecks', 'testsigning', 'detecthal', 'winpe', 'hal', 'kernel',
+              'novesa', 'novga', 'graphicsmodedisabled', 'highestmode', 'quietboot', 'bootlog', 'sos', 'usefirmwarepcisettings',
+              'usephysicaldestination', 'increaseuserva', 'nolowmem', 'removememory', 'truncatememory', 'onecpu', 'numproc'
+
+# the WIM entries (ramdisk) in the boot menu of one BCD store of a WinPE ISO
+function Read-PeBcd([string]$Bcd, [string]$Fw) {
+    $exe = "$env:windir\System32\bcdedit.exe"
+    $tmp = Join-Path $env:TEMP ('wbs_bcd_' + [guid]::NewGuid().ToString('N'))
+    try {
+        Copy-Item -LiteralPath $Bcd -Destination $tmp -Force -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $tmp -Name IsReadOnly -Value $false
+        # @() keeps a list: a single block (as {bootmgr} always is) would be unwrapped to the bare hashtable
+        $bm = @(Get-BcdBlocks (& $exe /store $tmp /enum '{bootmgr}' /v 2>$null))
+        $os = @(Get-BcdBlocks (& $exe /store $tmp /enum osloader /v 2>$null))
+    } finally { Remove-Item "$tmp*" -Force -ErrorAction SilentlyContinue }
+    $order = @(); if ($bm.Count -and $bm[0].ContainsKey('displayorder')) { $order = @($bm[0]['displayorder']) }
+    foreach ($b in $os) {
+        if ($order.Count -and $order -notcontains $b['@id']) { continue }
+        $dev = [string]@($b['device'])[0]
+        if ($dev -notmatch '^ramdisk=\[[^\]]*\]\\?([^,]+\.wim),') { continue }
+        $wim = $Matches[1]
+        # the entry's own start settings (e.g. the "Native (Old PC)" entries of Sergei Strelec), set again on the copy
+        $opts = @(foreach ($k in $XpBootOpts) { if ($b.ContainsKey($k)) { [pscustomobject]@{ Name = $k; Value = [string]@($b[$k])[0] } } })
+        [pscustomobject]@{ Fw = $Fw; Wim = $wim; Path = [string]@($b['path'])[0]; SysRoot = [string]@($b['systemroot'])[0]
+                           Desc = [string]@($b['description'])[0]; Arch = ''; Menu = ''; Made = $false; Opts = $opts }
+    }
+}
+
+# the boot sector entries of a BIOS BCD store (DOS tools such as MHDD, Victoria or Ghost, started from an .mbr
+# file), with the menu they are in: the tools menu (toolsdisplayorder, opened with TAB) or the main menu.
+# Block headings of bcdedit are localized, so they are told apart by their elements: a path that is not an
+# .exe or .efi program (Windows loaders and the memory tester are) and no osdevice.
+function Read-PeTools([string]$Bcd) {
+    $exe = "$env:windir\System32\bcdedit.exe"
+    $tmp = Join-Path $env:TEMP ('wbs_bcd_' + [guid]::NewGuid().ToString('N'))
+    try {
+        Copy-Item -LiteralPath $Bcd -Destination $tmp -Force -ErrorAction Stop
+        Set-ItemProperty -LiteralPath $tmp -Name IsReadOnly -Value $false
+        $bl = @(Get-BcdBlocks (& $exe /store $tmp /enum all /v 2>$null))
+    } finally { Remove-Item "$tmp*" -Force -ErrorAction SilentlyContinue }
+    $bm = $bl | Where-Object { $_.ContainsKey('displayorder') -or $_.ContainsKey('toolsdisplayorder') } | Select-Object -First 1
+    if (-not $bm) { return }
+    $order = @($bm['displayorder']); $tools = @($bm['toolsdisplayorder'])
+    foreach ($b in $bl) {
+        $id = $b['@id']
+        $inTools = $tools -contains $id
+        if (-not $inTools -and $order -notcontains $id) { continue }
+        $p = [string]@($b['path'])[0]; $dev = [string]@($b['device'])[0]
+        if (-not $p -or $p -match '\.(exe|efi)$' -or $b.ContainsKey('osdevice') -or $dev -match '^ramdisk=') { continue }
+        [pscustomobject]@{ Desc = [string]@($b['description'])[0]; Path = $p.TrimStart('\'); InTools = $inTools }
+    }
+}
+
+# true when a file is inside image 1 of a WIM (DISM lists the files without mounting)
+function Test-WimHasFile([string]$Wim, [string]$File) {
+    try {
+        $si = New-Object System.Diagnostics.ProcessStartInfo -Property @{
+            FileName = "$env:windir\System32\dism.exe"; Arguments = "/English /List-Image /ImageFile:`"$Wim`" /Index:1"
+            UseShellExecute = $false; RedirectStandardOutput = $true; RedirectStandardError = $true; CreateNoWindow = $true }
+        $pr = [System.Diagnostics.Process]::Start($si)
+        $err = $pr.StandardError.ReadToEndAsync()
+        $out = $pr.StandardOutput.ReadToEnd(); $pr.WaitForExit(); [void]$err.Result
+        if ($pr.ExitCode -ne 0) { return $false }
+        $want = $File.Trim().TrimStart('\')
+        foreach ($l in $out -split "`r?`n") { if ($l.Trim().TrimStart('\') -ieq $want) { return $true } }
+    } catch {}
+    return $false
+}
+
+# mounts a WinPE ISO, reads its boot menus and sizes, dismounts it again
+function Get-XpInfo([string]$Path) {
+    $img = Get-DiskImage -ImagePath $Path -ErrorAction Stop
+    $was = [bool]$img.Attached
+    if (-not $was) { Mount-DiskImage -ImagePath $Path -StorageType ISO -Access ReadOnly -ErrorAction Stop | Out-Null }
+    try {
+        $letter = $null
+        for ($i = 0; $i -lt 40 -and -not $letter; $i++) {
+            try { $letter = (Get-DiskImage -ImagePath $Path | Get-Volume).DriveLetter } catch {}
+            if (-not $letter) { Start-Sleep -Milliseconds 250 }
+        }
+        if (-not $letter) { throw (T 'errMount') }
+        $root = "$($letter):"
+        $ents = @()
+        $biosRel = Find-BiosBcd $root
+        $tools = @()
+        if ($biosRel) {
+            $ents += @(Read-PeBcd "$root\$biosRel" 'bios')
+            $tools = @(Read-PeTools "$root\$biosRel" | Where-Object { $_ -and (Test-Path -LiteralPath "$root\$($_.Path)" -PathType Leaf) })
+        }
+        if (Test-Path -LiteralPath "$root\efi\microsoft\boot\bcd") { $ents += @(Read-PeBcd "$root\efi\microsoft\boot\bcd" 'uefi') }
+        $ents = @($ents | Where-Object { $_ -and (Test-Path -LiteralPath "$root\$($_.Wim)") })
+        if (-not $ents.Count) { throw (T 'errXpNoBcd' ([IO.Path]::GetFileName($Path))) }
+        # a menu for one firmware only (the other one may be missing or non-standard, e.g. a patched bootmgr):
+        # the missing entry is made from the existing one when the WIM holds the other winload
+        foreach ($fw in 'bios', 'uefi') {
+            if (@($ents | Where-Object { $_.Fw -eq $fw }).Count) { continue }
+            foreach ($e in @($ents)) {
+                if ($fw -eq 'bios') { $p2 = $e.Path -replace '\.efi$', '.exe' } else { $p2 = $e.Path -replace '\.exe$', '.efi' }
+                if ($p2 -ieq $e.Path -or -not (Test-WimHasFile "$root\$($e.Wim)" $p2)) { continue }
+                $ents += [pscustomobject]@{ Fw = $fw; Wim = $e.Wim; Path = $p2; SysRoot = $e.SysRoot; Desc = $e.Desc; Arch = ''; Menu = ''; Made = $true; Opts = $e.Opts }
+            }
+        }
+        $arch = @{}; $wimMax = 0.0
+        foreach ($e in $ents) {
+            $k = $e.Wim.ToLowerInvariant()
+            if (-not $arch.ContainsKey($k)) {
+                $a = 'amd64'
+                try {
+                    $wi = Get-WindowsImage -ImagePath "$root\$($e.Wim)" -Index 1
+                    $a = switch ([int]$wi.Architecture) { 0 { 'x86' } 9 { 'amd64' } 12 { 'arm64' } default { 'amd64' } }
+                } catch {}
+                $arch[$k] = $a
+                $wimMax = [math]::Max($wimMax, [double](Get-Item -LiteralPath "$root\$($e.Wim)" -Force).Length)
+            }
+            $e.Arch = $arch[$k]
+        }
+        # a Windows Setup ISO (boot.wim + install.wim/esd): its install image gets a folder of its own on the drive
+        # (several Windows Setup ISOs can be added), and it gets
+        # the setup options (requirement bypass, unattend) like a main Windows image
+        $inst = $null; $build = 0
+        foreach ($n in 'install.wim', 'install.esd', 'install.swm') {
+            if (Test-Path -LiteralPath "$root\sources\$n") { $inst = "sources\$n"; break }
+        }
+        $isWin = [bool]($inst -and (Test-Path -LiteralPath "$root\sources\boot.wim"))
+        if ($isWin) {
+            if ($inst -like '*.swm') { throw (T 'errSwm') }
+            try { $build = ([version](Get-WindowsImage -ImagePath "$root\$inst" -Index 1).Version).Build } catch {}
+        }
+        $files = @(Get-ChildItem -LiteralPath "$root\" -Recurse -File -Force)
+        $label = ''
+        try { $label = [string](Get-Volume -DriveLetter $letter).FileSystemLabel } catch {}
+        $name = ($label -replace '_', ' ').Trim()
+        if (-not $name) { $name = [IO.Path]::GetFileNameWithoutExtension($Path) }
+        return [pscustomobject]@{
+            Path = $Path; Name = (Get-XpCleanName $name); Entries = $ents; Tools = $tools; Off = [string[]]@(); WimMax = $wimMax
+            IsWin = $isWin; Build = $build
+            Total = [double]($files | Measure-Object -Property Length -Sum).Sum
+            MaxFile = [double]($files | Measure-Object -Property Length -Maximum).Maximum
+            # what would go to the FAT32 partition (install.wim/esd of a Windows Setup ISO goes to the NTFS one)
+            InstSize = [double](@($files | Where-Object { $isWin -and $_.FullName.Substring($root.Length + 1) -match '^sources\\install\.(wim|esd)$' }) | Measure-Object -Property Length -Sum).Sum
+            MaxFat = [double](@($files | Where-Object { -not ($isWin -and $_.FullName.Substring($root.Length + 1) -match '^sources\\install\.(wim|esd)$') }) | Measure-Object -Property Length -Maximum).Maximum
+            Arch = (@($arch.Values | Sort-Object -Unique) -join '+')
+            Fw = (@($ents | ForEach-Object { $_.Fw.ToUpperInvariant() } | Sort-Object -Unique) -join ' + ')
+        }
+    } finally {
+        if (-not $was) { Dismount-DiskImage -ImagePath $Path -ErrorAction SilentlyContinue | Out-Null }
+    }
+}
+
+# a boot menu name: no double quotes or control characters (they would break the bcdedit command line)
+function Get-XpCleanName([string]$s) {
+    $s = ($s -replace '["\p{C}]', '' -replace '\s+', ' ').Trim()
+    if ($s.Length -gt 60) { $s = $s.Substring(0, 60).Trim() }
+    return $s
+}
+
+# the entries (Prop 'Entries', key prefix 'e') or tools ('Tools', 't') of an extra ISO that are chosen for the boot menu:
+# $x.Off holds the keys ("e0", "t3", ...) of those that were switched off
+function Get-XpChosen($x, [string]$Prop, [string]$Pfx) {
+    $off = @($x.Off); $list = @($x.$Prop)
+    for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i] -and $off -notcontains "$Pfx$i") { $list[$i] } }
+}
+
+# the boot menu text of every entry: the user's name, plus the ISO's own entry name when it has several,
+# and " (2)" when the same text is already used in that menu
+function Set-XpMenuNames($Extras) {
+    $used = @{ bios = @{}; uefi = @{} }
+    foreach ($x in $Extras) {
+        foreach ($e in $x.Entries) {
+            $m = $x.Name
+            if (@($x.Entries | Where-Object { $_.Fw -eq $e.Fw }).Count -gt 1) {
+                $d = Get-XpCleanName $e.Desc; if (-not $d) { $d = [IO.Path]::GetFileNameWithoutExtension($e.Wim) }
+                $m = "$m - $d"
+            }
+            $base = $m; $i = 1
+            while ($used[$e.Fw].ContainsKey($m.ToLowerInvariant())) { $i++; $m = "$base ($i)" }
+            $used[$e.Fw][$m.ToLowerInvariant()] = $true
+            $e.Menu = $m
+        }
+    }
+}
+
+# the boot menu name the main image gets by default: Windows Setup for Windows, else the volume label of the image
+function Get-XpMainDefault {
+    $sc = $App.Scan
+    if ($sc -and $sc.Kind -eq 'windows') { return 'Windows Setup' }
+    $n = ''
+    if ($sc) { $n = Get-XpCleanName (([string]$sc.Label) -replace '_', ' ') }
+    if (-not $n -and $App.ImagePath) { $n = Get-XpCleanName ([IO.Path]::GetFileNameWithoutExtension($App.ImagePath)) }
+    if (-not $n) { $n = 'Windows Setup' }
+    return $n
+}
+function Get-XpMainName { $n = Get-XpCleanName ([string]$App.XpMainName); if (-not $n) { $n = Get-XpMainDefault }; return $n }
+
+# which boot menu entries and BIOS tools of one extra ISO are added: returns the keys of those switched off
+# (see Get-XpChosen), or $null on Cancel
+function Show-XpPickDialog($x, $Owner) {
+    $ents = @($x.Entries); $tls = @($x.Tools | Where-Object { $_ })
+    $off = @($x.Off)
+    $hasT = $tls.Count -gt 0
+    $title = T 'xpPickTitle' $x.Name; $sub = T 'xpPickSub'
+    $eTxt = @(foreach ($e in $ents) {
+        $dsc = Get-XpCleanName $e.Desc; if (-not $dsc) { $dsc = [IO.Path]::GetFileName($e.Wim) }
+        '{0}  ·  {1}  ·  {2}' -f $e.Fw.ToUpperInvariant(), $e.Arch, $dsc
+    })
+    $tTxt = @(foreach ($t in $tls) { $dsc = Get-XpCleanName $t.Desc; if (-not $dsc) { $dsc = [IO.Path]::GetFileName($t.Path) }; $dsc })
+    # the size comes from the texts (in design units), so no language is cut off
+    $sc = [W10SD.Theme]::Px(1000) / 1000.0
+    $mw = { param($s, $f) [System.Windows.Forms.TextRenderer]::MeasureText([string]$s, $f).Width / $sc }
+    $ew = 300; foreach ($s in $eTxt) { $ew = [math]::Max($ew, [int](& $mw $s ([W10SD.Theme]::Body)) + 56) }
+    $tw = 0; if ($hasT) { $tw = 200; foreach ($s in $tTxt) { $tw = [math]::Max($tw, [int](& $mw $s ([W10SD.Theme]::Body)) + 56) } }
+    $head = [int][math]::Max((& $mw $title ([W10SD.Theme]::Title)), (& $mw $sub ([W10SD.Theme]::Sub))) + 68 + 32
+    $W = 40 + 18 + $ew + 18; if ($hasT) { $W += 20 + $tw }
+    if ($W -lt $head) { $ew += $head - $W; $W = $head }
+    $W = [math]::Min([math]::Max($W, 520), 1200)
+    $rows = [math]::Max($ents.Count, $tls.Count)
+    $ch = 40 + $rows * 30 + 14
+    $d = New-Dialog $title $sub $W 200
+    $card = New-Ctl 'Card' $d 20 80 ($W - 40) $ch
+    $ctx = @{ d = $d; ok = $false; tg = New-Object System.Collections.Generic.List[object] }
+    $c1 = New-Caption $card 18 14 $ew; $c1.Text = T 'xpPickEntries'
+    for ($i = 0; $i -lt $ents.Count; $i++) {
+        $t = New-Ctl 'Toggle' $card 18 (40 + $i * 30) $ew 26
+        $t.Text = $eTxt[$i]; $t.Checked = $off -notcontains "e$i"; $t.Tag = "e$i"
+        $ctx.tg.Add($t)
+    }
+    if ($hasT) {
+        $tx = 18 + $ew + 20; $tw = $W - 40 - $tx - 18
+        $c2 = New-Caption $card $tx 14 $tw; $c2.Text = T 'xpPickTools'
+        for ($i = 0; $i -lt $tls.Count; $i++) {
+            $t = New-Ctl 'Toggle' $card $tx (40 + $i * 30) $tw 26
+            $t.Text = $tTxt[$i]; $t.Checked = $off -notcontains "t$i"; $t.Tag = "t$i"
+            $ctx.tg.Add($t)
+        }
+    }
+    $by = 80 + $ch + 18
+    $ok = New-Ctl 'FlatButton' $d ($W - 140) $by 120 38; $ok.Text = T 'btnOK'; $ok.Primary = $true
+    $cn = New-Ctl 'FlatButton' $d ($W - 268) $by 120 38; $cn.Text = T 'btnCancelDlg'
+    $d.SetDesignSize($W, ($by + 38 + 20))
+    $ctx.ents = $ents
+    $ok.Add_Click({
+        # an ISO with entries for both firmwares, left with entries for only one: the other menu gets nothing,
+        # so a PC started that way goes straight to the main image
+        $on = @(foreach ($t in $ctx.tg) { if ($t.Checked -and ([string]$t.Tag).StartsWith('e')) { $ctx.ents[[int]([string]$t.Tag).Substring(1)].Fw } })
+        $had = @($ctx.ents | ForEach-Object { $_.Fw } | Sort-Object -Unique)
+        foreach ($fw in $had) {
+            if ($on.Count -and $on -notcontains $fw) {
+                $a = [W10SD.Dialogs]::Msg($ctx.d, (T 'xpTitle'), (T 'xpPickOneFw' $fw.ToUpperInvariant()), [string[]]@((T 'btnOK'), (T 'btnCancelDlg')), 0, 1, 1)
+                if ($a -ne 0) { return }
+                break
+            }
+        }
+        $ctx.ok = $true; $ctx.d.Close()
+    }.GetNewClosure())
+    $cn.Add_Click({ $ctx.d.Close() }.GetNewClosure())
+    $d.Add_KeyDown({ param($o, $e) if ($e.KeyCode -eq 'Escape') { $ctx.d.Close() } }.GetNewClosure())
+    [void]$d.ShowDialog($Owner)
+    $res = $null
+    if ($ctx.ok) { $res = [string[]]@(foreach ($t in $ctx.tg) { if (-not $t.Checked) { [string]$t.Tag } }) }
+    $d.Dispose()
+    if ($null -eq $res) { return $null }
+    return , $res    # the comma keeps an empty list from turning into $null
+}
+
+function Show-XpDialog {
+    $max = 6
+    $d = New-Dialog (T 'xpTitle') (T 'xpHeader') 820 200
+    $top = 86                           # first ISO row, under the main image name
+    $sy = $top + $max * 42 + 60         # top of the default entry / wait row
+    $card = New-Ctl 'Card' $d 20 80 780 ($sy + 90)
+    $ctx = @{ d = $d; items = New-Object System.Collections.Generic.List[object]; rows = @(); ok = $false; max = $max
+              defPath = $App.XpDefault; timeout = [int]$App.XpTimeout }
+    foreach ($x in $App.Extras) { $ctx.items.Add($x) }
+    # the main image's own entry
+    $capMain = New-Caption $card 18 16 280; $capMain.Text = T 'xpMainName'
+    $fMain = New-Ctl 'Field' $card 18 36 280 34; $fMain.MaxLength = 60; $fMain.Text = Get-XpMainName
+    $infMain = New-Text $card 306 44 454 20 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim)
+    $infMain.Text = [IO.Path]::GetFileName([string]$App.ImagePath); $infMain.AutoEllipsis = $true
+    $ctx.main = $fMain
+    # one row per ISO: menu name, sizes, move up / down (= order in the boot menu), entries to add, remove
+    for ($i = 0; $i -lt $max; $i++) {
+        $y = $top + $i * 42
+        $f = New-Ctl 'Field' $card 18 $y 280 34; $f.MaxLength = 60
+        $inf = New-Text $card 306 ($y + 8) 192 20 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim); $inf.AutoEllipsis = $true
+        $up = New-Ctl 'FlatButton' $card 504 $y 36 34; $up.Font = [W10SD.Theme]::IconSmall; $up.Text = [string][char]0xE70E; $up.Tag = $i
+        $dn = New-Ctl 'FlatButton' $card 544 $y 36 34; $dn.Font = [W10SD.Theme]::IconSmall; $dn.Text = [string][char]0xE70D; $dn.Tag = $i
+        $pk = New-Ctl 'FlatButton' $card 586 $y 122 34; $pk.Font = [W10SD.Theme]::Small; $pk.Tag = $i
+        $rm = New-Ctl 'FlatButton' $card 714 $y 46 34; $rm.Font = [W10SD.Theme]::Icon; $rm.Text = [string][char]0xE711; $rm.Tag = $i
+        $ctx.rows += , @{ f = $f; i = $inf; b = $rm; up = $up; dn = $dn; pk = $pk }
+    }
+    $empty = New-Text $card 18 ($top + 8) 742 20 ([W10SD.Theme]::Body) ([W10SD.Theme]::Dim); $empty.Text = T 'xpEmpty'
+    $hint = New-Text $card 18 ($top + $max * 42 + 4) 742 48 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim); $hint.Text = T 'xpHint'
+    # default entry and wait of the boot menu
+    $capDef = New-Caption $card 18 $sy 380; $capDef.Text = T 'xpDefault'
+    $capTo = New-Caption $card 408 $sy 274; $capTo.Text = T 'xpTimeout'
+    $dDef = New-Ctl 'DropField' $card 18 ($sy + 20) 380 34
+    $fTo = New-Ctl 'Field' $card 408 ($sy + 20) 70 34; $fTo.MaxLength = 3; $fTo.Text = [string]$ctx.timeout
+    $ctx.def = $dDef; $ctx.to = $fTo
+    $px = 486
+    foreach ($v in 5, 10, 30, 60) {
+        $pb = New-Ctl 'FlatButton' $card $px ($sy + 20) 44 34; $pb.Text = [string]$v; $pb.Tag = $v
+        $pb.Add_Click({ param($o, $e) $ctx.to.Text = [string]$o.Tag }.GetNewClosure())
+        $px += 50
+    }
+    $note = New-Text $card 18 ($sy + 62) 664 20 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim); $note.Text = T 'xpTimeoutZero'
+    $by = 80 + $sy + 90 + 18
+    $add = New-Ctl 'FlatButton' $d 20 $by 180 38; $add.Text = T 'xpAdd'
+    $ok = New-Ctl 'FlatButton' $d 680 $by 120 38; $ok.Text = T 'btnOK'; $ok.Primary = $true
+    $cn = New-Ctl 'FlatButton' $d 552 $by 120 38; $cn.Text = T 'btnCancelDlg'
+    $d.SetDesignSize(820, ($by + 38 + 20))
+    $ctx.empty = $empty; $ctx.add = $add
+
+    # the default entry list: the main image, then every ISO under the name typed for it
+    $ctx.fillDef = {
+        $mn = $ctx.main.Text.Trim(); if (-not $mn) { $mn = T 'xpDefMain' }
+        $names = @($mn); $sel = 0
+        for ($i = 0; $i -lt $ctx.items.Count; $i++) {
+            $nm = $ctx.rows[$i].f.Text.Trim(); if (-not $nm) { $nm = [IO.Path]::GetFileName($ctx.items[$i].Path) }
+            $names += $nm
+            if ($ctx.defPath -and $ctx.items[$i].Path -ieq $ctx.defPath) { $sel = $i + 1 }
+        }
+        $ctx.def.SetItems([string[]]$names, $sel)
+        $ctx.def.Enabled = $ctx.items.Count -gt 0
+    }.GetNewClosure()
+    $dDef.add_Changed({
+        $ctx.defPath = $null
+        if ($ctx.def.SelectedIndex -gt 0) { $ctx.defPath = $ctx.items[$ctx.def.SelectedIndex - 1].Path }
+    }.GetNewClosure())
+
+    # keeps typed names when rows move
+    $ctx.save = { for ($i = 0; $i -lt $ctx.items.Count; $i++) { $ctx.items[$i].Name = $ctx.rows[$i].f.Text } }.GetNewClosure()
+    $ctx.show = {
+        for ($i = 0; $i -lt $ctx.max; $i++) {
+            $r = $ctx.rows[$i]; $on = $i -lt $ctx.items.Count
+            $r.f.Visible = $on; $r.i.Visible = $on; $r.b.Visible = $on; $r.up.Visible = $on; $r.dn.Visible = $on; $r.pk.Visible = $on
+            if ($on) {
+                $x = $ctx.items[$i]
+                $r.f.Text = $x.Name
+                $r.i.Text = '{0}  ·  {1}  ·  {2}' -f $x.Arch, (Format-Size $x.Total), $x.Fw
+                $r.up.Enabled = $i -gt 0; $r.dn.Enabled = $i -lt $ctx.items.Count - 1
+                $all = @($x.Entries).Count + @($x.Tools | Where-Object { $_ }).Count
+                $sel = @(Get-XpChosen $x 'Entries' 'e').Count + @(Get-XpChosen $x 'Tools' 't').Count
+                $r.pk.Text = T 'xpPick' $sel $all
+            }
+        }
+        $ctx.empty.Visible = $ctx.items.Count -eq 0
+        $ctx.add.Enabled = $ctx.items.Count -lt $ctx.max
+        & $ctx.fillDef
+    }.GetNewClosure()
+    foreach ($r in $ctx.rows) {
+        $r.b.Add_Click({ param($o, $e) & $ctx.save; $ctx.items.RemoveAt([int]$o.Tag); & $ctx.show }.GetNewClosure())
+        # moving a row moves the ISO's entries in the boot menu
+        $mv = {
+            param($o, $e)
+            $i = [int]$o.Tag; $j = $i - 1; if ($o.Text -eq [string][char]0xE70D) { $j = $i + 1 }
+            if ($j -lt 0 -or $j -ge $ctx.items.Count) { return }
+            & $ctx.save
+            $t = $ctx.items[$i]; $ctx.items[$i] = $ctx.items[$j]; $ctx.items[$j] = $t
+            & $ctx.show
+        }.GetNewClosure()
+        $r.up.Add_Click($mv); $r.dn.Add_Click($mv)
+        $r.pk.Add_Click({
+            param($o, $e)
+            & $ctx.save
+            $x = $ctx.items[[int]$o.Tag]
+            $off = Show-XpPickDialog $x $ctx.d
+            if ($off -is [array]) { $x | Add-Member -NotePropertyName Off -NotePropertyValue ([string[]]$off) -Force }
+            & $ctx.show
+        }.GetNewClosure())
+        $r.f.Box.add_TextChanged({ & $ctx.fillDef }.GetNewClosure())
+    }
+    $fMain.Box.add_TextChanged({ & $ctx.fillDef }.GetNewClosure())
+    $add.Add_Click({
+        $f = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Title = (T 'xpAdd'); Filter = ((T 'fltIso') + ' (*.iso)|*.iso'); Multiselect = $true }
+        if ($f.ShowDialog($ctx.d) -ne 'OK') { return }
+        & $ctx.save
+        foreach ($p in $f.FileNames) {
+            if ($ctx.items.Count -ge $ctx.max) { [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpMax' $ctx.max), [string[]]@((T 'btnOK')), 0, 2, 0); break }
+            if ($p -ieq $App.ImagePath -or @($ctx.items | Where-Object { $_.Path -ieq $p }).Count) {
+                [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpDup' ([IO.Path]::GetFileName($p))), [string[]]@((T 'btnOK')), 0, 2, 0); continue
+            }
+            $ctx.d.Cursor = 'WaitCursor'
+            try {
+                $x = Get-XpInfo $p
+                $ctx.items.Add($x)
+                if ($x.IsWin) { Write-Log (T 'logXpWin' $x.Name) }
+                Write-Log (T 'logXpAdd' $p $x.Arch $x.Fw @($x.Entries).Count)
+                if (@($x.Tools).Count) { Write-Log (T 'logXpToolsFound' @($x.Tools).Count) }
+                foreach ($e in @($x.Entries | Where-Object { $_.Made })) {
+                    $from = 'BIOS'; if ($e.Fw -eq 'bios') { $from = 'UEFI' }
+                    Write-Log (T 'logXpMade' $e.Fw.ToUpperInvariant() $from $e.Path)
+                }
+            } catch {
+                $ctx.d.Cursor = 'Default'
+                [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), [string]$_.Exception.Message, [string[]]@((T 'btnOK')), 0, 2, 0)
+            }
+            $ctx.d.Cursor = 'Default'
+            & $ctx.show
+        }
+    }.GetNewClosure())
+    $ok.Add_Click({
+        & $ctx.save
+        foreach ($x in $ctx.items) {
+            $x.Name = Get-XpCleanName $x.Name
+            if (-not $x.Name) { [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpName'), [string[]]@((T 'btnOK')), 0, 2, 0); & $ctx.show; return }
+            if (-not @(Get-XpChosen $x 'Entries' 'e').Count -and -not @(Get-XpChosen $x 'Tools' 't').Count) {
+                [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpNone' $x.Name), [string[]]@((T 'btnOK')), 0, 2, 0); & $ctx.show; return
+            }
+        }
+        $tv = -1
+        if (-not [int]::TryParse($ctx.to.Text.Trim(), [ref]$tv) -or $tv -lt 0 -or $tv -gt 999) {
+            [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpTimeout'), [string[]]@((T 'btnOK')), 0, 2, 0); return
+        }
+        $ctx.timeout = $tv
+        $ctx.mainName = Get-XpCleanName $ctx.main.Text
+        if (-not $ctx.mainName) { [void][W10SD.Dialogs]::Msg($ctx.d, (T 'errTitle'), (T 'errXpName'), [string[]]@((T 'btnOK')), 0, 2, 0); return }
+        if ($ctx.defPath -and -not @($ctx.items | Where-Object { $_.Path -ieq $ctx.defPath }).Count) { $ctx.defPath = $null }
+        $ctx.ok = $true; $ctx.d.Close()
+    }.GetNewClosure())
+    $cn.Add_Click({ $ctx.d.Close() }.GetNewClosure())
+    $d.Add_KeyDown({ param($o, $e) if ($e.KeyCode -eq 'Escape') { $ctx.d.Close() } }.GetNewClosure())
+
+    # work on copies, so Cancel leaves the list as it was
+    $copies = New-Object System.Collections.Generic.List[object]
+    foreach ($x in $ctx.items) { $copies.Add(($x | Select-Object *)) }
+    $ctx.items = $copies
+    & $ctx.show
+    [void]$d.ShowDialog($Form)
+    # ToArray(): @() on this List[object] throws "argument types do not match" in Windows PowerShell 5.1
+    if ($ctx.ok) { $App.Extras = [object[]]$ctx.items.ToArray(); $App.XpDefault = $ctx.defPath; $App.XpTimeout = $ctx.timeout; $App.XpMainName = $ctx.mainName }
+    $d.Dispose()
+    Update-Rules
+}
+#endregion
+
 function Show-About {
     $d = New-Dialog $AppName ("v$AppVersion") 640 600
     $card = New-Ctl 'Card' $d 20 80 600 444
@@ -11223,8 +13344,36 @@ function Show-About {
         @('github.com/abdullah-erturk', 'https://github.com/abdullah-erturk'),
         @('www.tnctr.com', 'https://www.tnctr.com/'),
         @('UEFI:NTFS - github.com/pbatard/uefi-ntfs (GPLv2+)', 'https://github.com/pbatard/uefi-ntfs'))
-    $by = New-Text $card 18 16 564 24 ([W10SD.Theme]::Bold) ([W10SD.Theme]::Text)
+    $by = New-Text $card 18 16 400 24 ([W10SD.Theme]::Bold) ([W10SD.Theme]::Text)
     $by.Text = T 'aboutBy'
+    # "Buy me a coffee" button, in line with the author text (drawn at 2x, shown zoomed for sharp edges)
+    $bmc = New-Object System.Windows.Forms.PictureBox
+    $bmc.BackColor = [System.Drawing.Color]::Transparent; $bmc.SizeMode = 'Zoom'
+    $bmc.Cursor = [System.Windows.Forms.Cursors]::Hand; $bmc.Tag = 'https://buymeacoffee.com/abdullaherturk'
+    $bw = 320; $bh = 64
+    $img = New-Object System.Drawing.Bitmap $bw, $bh
+    $g = [System.Drawing.Graphics]::FromImage($img)
+    $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+    $gp = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $rr = 20; $gp.AddArc(0, 0, $rr, $rr, 180, 90); $gp.AddArc($bw - $rr - 1, 0, $rr, $rr, 270, 90)
+    $gp.AddArc($bw - $rr - 1, $bh - $rr - 1, $rr, $rr, 0, 90); $gp.AddArc(0, $bh - $rr - 1, $rr, $rr, 90, 90); $gp.CloseFigure()
+    $yb = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 221, 0))
+    $g.FillPath($yb, $gp)
+    $ink = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(13, 12, 34))
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(13, 12, 34)), 4
+    # cup: tapered body, handle, two steam lines
+    $g.FillPolygon($ink, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF 22, 24), (New-Object System.Drawing.PointF 50, 24), (New-Object System.Drawing.PointF 46, 50), (New-Object System.Drawing.PointF 26, 50)))
+    $g.DrawArc($pen, 44, 28, 14, 14, 270, 180)
+    $g.DrawBezier($pen, 30, 18, 27, 14, 33, 11, 30, 7); $g.DrawBezier($pen, 40, 18, 37, 14, 43, 11, 40, 7)
+    $fnt = New-Object System.Drawing.Font 'Segoe UI Semibold', 22, ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
+    $sf = New-Object System.Drawing.StringFormat; $sf.LineAlignment = 'Center'
+    $g.DrawString('Buy me a coffee', $fnt, $ink, (New-Object System.Drawing.RectangleF 70, 0, ($bw - 74), $bh), $sf)
+    $g.Dispose(); $fnt.Dispose(); $pen.Dispose(); $ink.Dispose(); $yb.Dispose(); $gp.Dispose()
+    $bmc.Image = $img
+    $bmc.Add_Click({ param($o, $e) try { Start-Process ([string]$o.Tag) } catch {} })
+    $ToolTip.SetToolTip($bmc, 'buymeacoffee.com/abdullaherturk')
+    Place $bmc 422 10 160 32
+    $card.Controls.Add($bmc)
     $y = 46
     foreach ($l in $links) {
         $ll = New-Object System.Windows.Forms.LinkLabel
@@ -11263,7 +13412,7 @@ function Select-Image {
     }
     if ($dlg.ShowDialog($Form) -ne 'OK') { return }
     $file = $dlg.FileName
-    $App.Scan = $null
+    $App.Scan = $null; $App.XpMainName = $null
     if ([IO.Path]::GetExtension($file) -ieq '.iso') {
         $App.IsIso = $true; $App.ImagePath = $file
         $fldImage.Text = [IO.Path]::GetFileName($file)
@@ -11302,6 +13451,122 @@ $OnScanDone = {
     if ($App.CloseAfter) { $Form.Close() }
 }
 
+#region ---------------------------------------------------------------- USB -> ISO
+# \WinBoot\WinBoot.id of a disk (written by WinBoot Studio as the last step of preparing it), checked against the disk:
+# Ok = $true and Id, or Ok = $false and Err (the reason)
+function Read-WbsId([int]$Disk) {
+    $r = [pscustomobject]@{ Ok = $false; Err = (T 'errIsoNotWbs'); Id = $null }
+    $parts = @(Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue)
+    $id = $null; $host_ = $null
+    foreach ($p in $parts) {
+        if ([int]$p.DriveLetter -eq 0) { continue }
+        $f = "$($p.DriveLetter):\WinBoot\WinBoot.id"
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        $id = @{}
+        try {
+            foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
+                $k = $l.IndexOf('='); if ($k -gt 0) { $id[$l.Substring(0, $k).Trim()] = $l.Substring($k + 1).Trim() }
+            }
+        } catch { $id = $null; continue }
+        $host_ = $p; break
+    }
+    if (-not $id -or -not $id.Mode -or -not $id.MainOffset) { return $r }
+    if ($id.Mode -eq 'wtg') { $r.Err = T 'errIsoWtg'; return $r }
+    $dk = Get-Disk -Number $Disk
+    $did = '{0:X8}' -f [uint32]$dk.Signature
+    if ([string]$dk.PartitionStyle -eq 'GPT') { $did = ([string]$dk.Guid).Trim('{}').ToUpperInvariant() }
+    $offs = @($parts | ForEach-Object { [string]$_.Offset })
+    if ($id.Disk -ne $did -or [string]$host_.Offset -ne $id.MainOffset -or ($id.BootOffset -and $offs -notcontains $id.BootOffset)) {
+        $r.Err = T 'errIsoChanged'; return $r
+    }
+    $r.Ok = $true; $r.Err = $null; $r.Id = $id
+    return $r
+}
+
+function Show-IsoDialog {
+    $d = New-Dialog (T 'isoTitle') (T 'isoSub') 640 360
+    $capDev = New-Caption $d 24 80 592; $capDev.Text = T 'isoDevice'
+    $dd = New-Ctl 'DropField' $d 24 100 592 34
+    $info = New-Text $d 24 142 592 64 ([W10SD.Theme]::Small) ([W10SD.Theme]::Dim)
+    $capOut = New-Caption $d 24 214 592; $capOut.Text = T 'isoOut'
+    $fOut = New-Ctl 'Field' $d 24 234 464 34
+    $br = New-Ctl 'FlatButton' $d 496 234 120 34; $br.Text = T 'btnBrowse'
+    $ok = New-Ctl 'FlatButton' $d 476 298 140 38; $ok.Text = T 'btnIsoCreate'; $ok.Primary = $true
+    $cn = New-Ctl 'FlatButton' $d 328 298 140 38; $cn.Text = T 'btnCancelDlg'
+    $ctx = @{ d = $d; r = $null; chk = $null; auto = $true }
+
+    $check = {
+        # the save place can be chosen only for a drive an ISO can be made from
+        $ctx.chk = $null; $ok.Enabled = $false; $br.Enabled = $false; $fOut.Enabled = $false
+        $i = $dd.SelectedIndex
+        if ($i -lt 0 -or $i -ge $App.Devices.Count) { $info.Text = ''; return }
+        $d.Cursor = 'WaitCursor'
+        try { $c = Read-WbsId $App.Devices[$i].Number } catch { $c = [pscustomobject]@{ Ok = $false; Err = $_.Exception.Message; Id = $null } }
+        $d.Cursor = 'Default'
+        if (-not $c.Ok) { $info.ForeColor = [W10SD.Theme]::Danger; $info.Text = $c.Err; return }
+        $id = $c.Id
+        $mode = T 'isoModeWinpe'; if ($id.Mode -eq 'setup') { $mode = T 'isoModeSetup' }
+        $lay = @{ dual = (T 'layDual'); uefintfs = (T 'layUefi') }[[string]$id.Layout]; if (-not $lay) { $lay = [string]$id.Layout }
+        $content = [string]$id.Image; if ($id.Extras) { $content += '  +  ' + $id.Extras }
+        $info.ForeColor = [W10SD.Theme]::Dim
+        $when = [string]$id.Created; $dt = [datetime]::MinValue
+        if ([datetime]::TryParseExact($when, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$dt)) { $when = $dt.ToString('g') }
+        $info.Text = (T 'isoInfo' $id.Version $when) + "`n" + "$mode  ·  $lay" + "`n" + $content
+        $ctx.chk = $c; $ok.Enabled = $true; $br.Enabled = $true; $fOut.Enabled = $true
+        if ($ctx.auto) {
+            $nm = ([string]$id.Label -replace '[\\/:*?"<>|]', '').Trim(); if (-not $nm) { $nm = 'WinBoot' }
+            $fOut.Text = Join-Path ([Environment]::GetFolderPath('Desktop')) "$nm.iso"
+        }
+    }
+    $sel = [math]::Max(0, $dropDevice.SelectedIndex)
+    $dd.Placeholder = T 'devNoneItem'
+    $dd.SetItems([string[]]@($App.Devices | ForEach-Object { $_.Display }), $sel)
+    $dd.add_Changed({ & $check })
+    $fOut.Box.add_TextChanged({ if ($fOut.Box.Focused) { $ctx.auto = $false } })
+    $br.Add_Click({
+        $f = New-Object System.Windows.Forms.SaveFileDialog -Property @{ Filter = 'ISO (*.iso)|*.iso'; OverwritePrompt = $false }
+        $t = $fOut.Text.Trim()
+        if ($t) { try { $f.InitialDirectory = [IO.Path]::GetDirectoryName($t); $f.FileName = [IO.Path]::GetFileName($t) } catch {} }
+        if ($f.ShowDialog($d) -eq 'OK') { $fOut.Text = $f.FileName; $ctx.auto = $false }
+        $f.Dispose()
+    })
+    $ok.Add_Click({
+        $c = $ctx.chk; if (-not $c) { return }
+        $out = $fOut.Text.Trim().Trim('"')
+        if (-not $out) { [void](Show-Msg (T 'errIsoNoOut') 'error'); return }
+        if ($out -notmatch '\.iso$') { $out += '.iso' }
+        try { $out = [IO.Path]::GetFullPath($out) } catch { [void](Show-Msg (T 'errIsoNoOut') 'error'); return }
+        if (-not (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($out)) -PathType Container)) { [void](Show-Msg (T 'errIsoNoOut') 'error'); return }
+        $dev = $App.Devices[$dd.SelectedIndex]
+        $q = [IO.Path]::GetPathRoot($out).TrimEnd('\')
+        if ($q -cmatch '^[A-Za-z]:$') {
+            try { if ((Get-Partition -DriveLetter $q[0] -ErrorAction Stop).DiskNumber -eq $dev.Number) { [void](Show-Msg (T 'errIsoSameDisk') 'error'); return } } catch {}
+        }
+        if ((Test-Path -LiteralPath $out) -and (Show-Msg (T 'isoOverwrite' $out) 'warn' 'YesNo') -ne 'Yes') { return }
+        $ctx.r = @{ Disk = $dev.Number; Display = $dev.Display; BootOffset = [string]$c.Id.BootOffset; MainOffset = [string]$c.Id.MainOffset
+                    Label = [string]$c.Id.Label; Id = $c.Id; Out = $out }
+        $d.Close()
+    })
+    $cn.Add_Click({ $d.Close() })
+    $d.Add_KeyDown({ param($o, $e) if ($e.KeyCode -eq 'Escape') { $d.Close() } })
+    $d.Add_Shown({ & $check })
+    [void]$d.ShowDialog($Form)
+    $d.Dispose()
+    return $ctx.r
+}
+
+function Start-IsoCreate {
+    if ($App.Busy) { return }
+    $r = Show-IsoDialog
+    if (-not $r) { return }
+    Write-Log '------------------------------------------------------------'
+    Write-Log (T 'logIsoStart' $r.Display $r.Out)
+    Set-Busy $true
+    Set-Status (T 'stIsoRead')
+    Start-Worker $WorkerIso $r $OnProcessDone
+}
+#endregion
+
 function Start-Create {
     if ($App.Busy) { return }
     $sc = $App.Scan
@@ -11312,14 +13577,19 @@ function Start-Create {
     $mode = Get-Mode
     $layout = Get-EffectiveLayout
 
-    # never write to the disk that holds the source image
-    try {
-        $q = [IO.Path]::GetPathRoot($App.ImagePath).TrimEnd('\')
-        if ($q -match '^[A-Za-z]:$') {
-            $pn = (Get-Partition -DriveLetter $q[0] -ErrorAction Stop).DiskNumber
-            if ($pn -eq $dev.Number) { [void](Show-Msg (T 'errSameDisk') 'error'); return }
-        }
-    } catch {}
+    $extras = @(Get-ActiveExtras)
+
+    # never write to the disk that holds the source image (or an extra WinPE ISO)
+    foreach ($ip in @($App.ImagePath) + @($extras | ForEach-Object { $_.Path })) {
+        try {
+            $q = [IO.Path]::GetPathRoot($ip).TrimEnd('\')
+            if ($q -cmatch '^[A-Za-z]:$') {
+                $pn = (Get-Partition -DriveLetter $q[0] -ErrorAction Stop).DiskNumber
+                if ($pn -eq $dev.Number) { [void](Show-Msg (T 'errSameDisk') 'error'); return }
+            }
+        } catch {}
+    }
+    foreach ($x in $extras) { if (-not (Test-Path -LiteralPath $x.Path)) { [void](Show-Msg (T 'errXpGone' $x.Path) 'error'); return } }
 
     if ($mode -eq 'wtg' -and $sc.Kind -eq 'winpe') { [void](Show-Msg (T 'errWtgNeedsWin') 'error'); return }
     if ($mode -eq 'setup' -and $sc.Kind -eq 'wimonly') { [void](Show-Msg (T 'errNeedsBoot') 'error'); return }
@@ -11332,9 +13602,20 @@ function Start-Create {
         if ($dev.Removable -and (Show-Msg (T 'wtgRemovable') 'warn' 'YesNo') -ne 'Yes') { return }
     }
 
+    # Windows Setup ISOs among the extras: they get the setup options of a main Windows image. One AutoUnattend.xml
+    # serves them all: the newest build decides the options shown, and it holds a section for each architecture.
+    $winX = @($extras | Where-Object { $_.IsWin })
+    $uxBuild = 0; $uxArchs = @()
+    if ($sc.Kind -ne 'winpe') { $uxBuild = [int]$sc.Build; $uxArchs += [string]$sc.Arch }
+    foreach ($x in $winX) {
+        $uxBuild = [math]::Max($uxBuild, [int]$x.Build)
+        $uxArchs += @(([string]$x.Arch) -split '\+' | Where-Object { $_ })
+    }
+    $uxArch = (@($uxArchs | Where-Object { $_ } | Sort-Object -Unique) -join '+'); if (-not $uxArch) { $uxArch = 'amd64' }
+
     $ux = $null
-    if ($sc.Kind -ne 'winpe') {
-        $ux = Show-UXDialog $mode $sc.Build
+    if ($sc.Kind -ne 'winpe' -or $winX.Count) {
+        $ux = Show-UXDialog $mode $uxBuild
         if (-not $ux) { return }
     }
 
@@ -11348,7 +13629,7 @@ function Start-Create {
 
     $xml = $null; $off = $null; $custom = $null
     if ($ux) {
-        if ($ux.Custom) { $custom = $ux.CustomPath } else { $xml = New-UnattendXml $ux $sc.Arch $mode }
+        if ($ux.Custom) { $custom = $ux.CustomPath } else { $xml = New-UnattendXml $ux $uxArch $mode }
         if ($mode -eq 'wtg' -and $ux.San) { $off = New-SanPolicyXml $sc.Arch }
     }
 
@@ -11362,8 +13643,20 @@ function Start-Create {
         AutoCmd = [bool]($ux -and $mode -eq 'setup' -and $ux.Req); AutoCmdB64 = $AutoCmdB64
         BootWimBypass = [bool]($ux -and $mode -eq 'setup' -and $ux.Req)
         UefiB64 = $UefiNtfsB64; UefiSha = $UefiNtfsSha256
+        Arch = $sc.Arch; AppVersion = $AppVersion; Extras = $null; XpTimeout = [int]$App.XpTimeout; XpMainName = (Get-XpMainName)
     }
     if ($ed) { $prm.Index = $ed.Index; $prm.ImageSize = $ed.Size }
+    if ($extras.Count) {
+        # only the entries and tools chosen for each ISO; its other WIMs are not copied at all
+        $prm.Extras = @(foreach ($x in $extras) {
+            $ents = @(Get-XpChosen $x 'Entries' 'e')
+            [pscustomobject]@{ Path = $x.Path; Name = $x.Name; IsWin = [bool]$x.IsWin; IsDefault = [bool]($App.XpDefault -and $x.Path -ieq $App.XpDefault)
+                               Entries = @(foreach ($e in $ents) { $e | Select-Object * })
+                               Tools = @(foreach ($t in @(Get-XpChosen $x 'Tools' 't')) { $t | Select-Object * })
+                               AllWims = @($x.Entries | ForEach-Object { $_.Wim } | Sort-Object -Unique) }
+        })
+        Set-XpMenuNames $prm.Extras
+    }
 
     $opts = @()
     if ($ux) {
@@ -11377,6 +13670,7 @@ function Start-Create {
     Write-Log (T 'logMode' $segMode.SelectedIndex $layName $scheme $fs $dropCluster.SelectedText $label $prm.Quick)
     if ($mode -eq 'wtg' -and $ed) { Write-Log (T 'logEdition' $ed.Name $ed.Index) }
     Write-Log (T 'logUx' ($opts -join ', '))
+    foreach ($x in @($prm.Extras)) { if ($x) { foreach ($e in $x.Entries) { Write-Log (T 'logXpPlan' $e.Menu $e.Fw.ToUpperInvariant() $e.Arch $e.Wim $x.Path) } } }
 
     Set-Busy $true
     Set-Status (T 'stPrepare')
@@ -11393,7 +13687,9 @@ $OnProcessDone = {
             Write-Log (T 'logDone' $elapsed)
             [System.Media.SystemSounds]::Asterisk.Play()
             Refresh-Devices -KeepStatus
-            Set-Status (T 'stDone') ([W10SD.Theme]::Ok)
+            $txt = T 'stDone'; if ($sync.DoneText) { $txt = [string]$sync.DoneText }
+            $col = [W10SD.Theme]::Ok; if ($sync.DoneWarn) { $col = [W10SD.Theme]::Warn }
+            Set-Status $txt $col
             $lblTime.Text = $elapsed
         }
         'cancel' {
@@ -11449,6 +13745,8 @@ $DevTimer.Add_Tick({
 
 $btnBrowse.Add_Click({ Select-Image })
 $btnRefresh.Add_Click({ Refresh-Devices })
+$btnExtras.Add_Click({ Show-XpDialog })
+$btnIso.Add_Click({ Start-IsoCreate })
 $dropDevice.add_Changed({ Update-DeviceInfo; Update-Rules })
 $tgHDD.add_CheckedChanged({ Set-Setting 'ListHDD' ([int]$tgHDD.Checked); if ($Form.IsHandleCreated) { Refresh-Devices } })
 $tgVHD.add_CheckedChanged({ Set-Setting 'ListVHD' ([int]$tgVHD.Checked); if ($Form.IsHandleCreated) { Refresh-Devices } })
@@ -11458,6 +13756,12 @@ $btnStart.Add_Click({ Start-Create })
 $btnClose.Add_Click({ if ($App.Busy) { [void](Request-Cancel) } else { $Form.Close() } })
 $btnLang.Add_Click({ $LangMenu.Show($btnLang, (New-Object System.Drawing.Point(0, ($btnLang.Height + (P 2))))) })
 $btnAbout.Add_Click({ Show-About })
+$btnTheme.Add_Click({
+    $light = -not [W10SD.Theme]::Light
+    [W10SD.Theme]::Switch($light, [System.Windows.Forms.Control[]]@($Form, $LogForm, $LangMenu))
+    Set-ThemeGlyph
+    Set-Setting 'Theme' $(if ($light) { 'light' } else { 'dark' })
+})
 $btnLog.Add_Click({
     if ($LogForm.Visible) { $LogForm.Hide(); return }
     if (-not $App.LogShown) {
